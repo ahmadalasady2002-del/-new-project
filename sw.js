@@ -4,7 +4,7 @@
 const CACHE = 'showtime-v1';
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'remote.html'])).catch(() => {}));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'index.html', 'remote.html', 'feud.html', 'feud-remote.html'])).catch(() => {}));
   self.skipWaiting();
 });
 

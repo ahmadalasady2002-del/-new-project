@@ -470,3 +470,8 @@ body[data-phase="speedReady"] .r-card { border-color: #f59e0b; box-shadow: 0 0 2
 .offline-box .btn { font-size: calc(var(--u) * 1.5); }
 .offline-box p { margin: 0; text-align: center; }
 .credits-link { color: var(--muted); text-decoration: underline; }
+
+/* رابط لعبة خمّنها بشاشة البداية */
+.feud-promo { display: inline-block; margin-top: calc(var(--u) * 1.2); padding: .5em 1.4em; border-radius: 999px; text-decoration: none;
+  color: #1c1004; background: linear-gradient(135deg, #fde68a, #f59e0b); font-weight: 800; font-size: calc(var(--u) * 1.8); box-shadow: 0 0 24px #f59e0b55; }
+.feud-promo b { font-family: 'Lalezar', 'Cairo', sans-serif; font-weight: 400; font-size: 1.2em; }

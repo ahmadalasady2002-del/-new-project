@@ -140,16 +140,18 @@
   // نحفظ كل ملفات اللعبة والصور بالجهاز. onProgress(done, total)
   async function prepareOffline(onProgress) {
     if (!window.caches) throw new Error('no-cache');
-    const urls = new Set(['./', 'index.html', 'remote.html', 'sw.js', 'credits.html']);
+    const urls = new Set(['./', 'index.html', 'remote.html', 'feud.html', 'feud-remote.html', 'sw.js', 'credits.html']);
     document.querySelectorAll('script[src], link[rel="stylesheet"]').forEach(el => urls.add(el.getAttribute('src') || el.getAttribute('href')));
-    // ملفات صفحة الحكم
-    try {
-      const html = await (await fetch('remote.html', { cache: 'no-store' })).text();
-      (html.match(/(?:src|href)="([^"]+)"/g) || []).forEach(m => {
-        const u = m.replace(/^(?:src|href)="|"$/g, '');
-        if (!/^https?:/.test(u)) urls.add(u);
-      });
-    } catch (e) { /* ignore */ }
+    // ملفات باقي الصفحات (الحكم، وخمّنها)
+    for (const page of ['index.html', 'remote.html', 'feud.html', 'feud-remote.html']) {
+      try {
+        const html = await (await fetch(page, { cache: 'no-store' })).text();
+        (html.match(/(?:src|href)="([^"#]+)"/g) || []).forEach(m => {
+          const u = m.replace(/^(?:src|href)="|"$/g, '');
+          if (!/^(https?:|mailto:)/.test(u)) urls.add(u);
+        });
+      } catch (e) { /* ignore */ }
+    }
     ['cairo-arabic-400', 'cairo-arabic-700', 'cairo-arabic-800', 'cairo-latin-400', 'cairo-latin-700', 'cairo-latin-800',
       'lalezar-arabic-400', 'lalezar-latin-400'].forEach(f => urls.add('assets/fonts/' + f + '-normal.woff2'));
     if (window.COUNTRIES) COUNTRIES.flags.forEach(f => urls.add('assets/flags/' + f.c + '.svg'));
