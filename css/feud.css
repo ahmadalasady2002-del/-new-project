@@ -71,9 +71,10 @@ body.feud .team-box .t-time::after { content: ' نقطة'; font-size: .3em; colo
 
 /* لوحة الحكم بالشاشة (بدون حكم) */
 .host-drawer {
-  position: fixed; top: 0; bottom: 0; left: 0; width: min(420px, 92vw); z-index: 20; overflow-y: auto;
-  background: #1c1408f5; border-right: 2px solid #f59e0b55; padding: 14px; transform: translateX(-105%); transition: transform .3s;
-  box-shadow: 10px 0 40px #000a;
+  /* على اليمين، بعيد عن زر الصوت اللي بالزاوية اليسرى */
+  position: fixed; top: 0; bottom: 0; right: 0; width: min(420px, 92vw); z-index: 40; overflow-y: auto;
+  background: #1c1408f5; border-left: 2px solid #f59e0b55; padding: 14px; transform: translateX(105%); transition: transform .3s;
+  box-shadow: -10px 0 40px #000a;
 }
 .host-drawer.open { transform: none; }
 .hd-top { display: flex; justify-content: space-between; align-items: center; font-size: 18px; }
@@ -140,3 +141,11 @@ body.feud.has-ref #btn-host { opacity: .5; }
   #f-game { padding: calc(var(--u) * 1) calc(var(--u) * 2); gap: calc(var(--u) * .6); }
   #f-game .team-box .t-time { font-size: calc(var(--u) * 3.4); }
 }
+
+/* فردي: ألوان اللاعبين 5-8 */
+.slot.by.c4 { box-shadow: inset -8px 0 0 var(--t5); }
+.slot.by.c5 { box-shadow: inset -8px 0 0 var(--t6); }
+.slot.by.c6 { box-shadow: inset -8px 0 0 var(--t7); }
+.slot.by.c7 { box-shadow: inset -8px 0 0 var(--t8); }
+.fr-team.c4 { --tc: var(--t5); } .fr-team.c5 { --tc: var(--t6); } .fr-team.c6 { --tc: var(--t7); } .fr-team.c7 { --tc: var(--t8); }
+.fr-teams { grid-template-columns: repeat(auto-fit, minmax(70px, 1fr)); }

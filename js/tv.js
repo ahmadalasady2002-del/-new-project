@@ -14,7 +14,7 @@
     selected: new Set(['flags', 'apps', 'cars', 'players']),
     settings: { time: 45, target: 3, mode: 'normal', play: 'wheel', limit: 5, bonus: 'on', teams: 2, speed: 'on', punish: 'on' },
     teams: [],
-    teamNames: ['', '', '', ''],
+    teamNames: ['', '', '', '', '', '', '', ''],
     cats: [], cat: null, item: null,
     phase: 'setup', turn: 0, roundStarter: 0,
     paused: false, busy: false, lastAnswer: '',
@@ -97,43 +97,27 @@
   // ---------- الفرق والإعدادات ----------
   $$('.seg').forEach(seg => {
     const key = seg.dataset.key;
+    if (!key) return;          // أزرار فرق/فردي والعدد ينرسمن تحت
     const sync = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(S.settings[key])));
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       sfx.click();
-      S.settings[key] = (key === 'time' || key === 'target' || key === 'teams' || key === 'limit') ? Number(b.dataset.v) : b.dataset.v;
+      S.settings[key] = (key === 'time' || key === 'target' || key === 'limit') ? Number(b.dataset.v) : b.dataset.v;
       sync();
-      if (key === 'teams') renderTeamInputs();
     }));
     sync();
   });
 
-  // خانات أسماء الفرق حسب العدد المختار (الأسماء تنحفظ إذا غيّرتوا العدد)
-  const PLACEHOLDERS = ['الصقور', 'النجوم', 'الأسود', 'النسور'];
-  function renderTeamInputs() {
-    const box = $('#team-inputs');
-    box.innerHTML = '';
-    for (let i = 0; i < S.settings.teams; i++) {
-      const l = document.createElement('label');
-      l.className = 'team-input';
-      const chip = document.createElement('span');
-      chip.className = 'chip c' + i;
-      chip.textContent = 'الفريق ' + (i + 1);
-      const inp = document.createElement('input');
-      inp.maxLength = 18;
-      inp.id = 'team' + (i + 1);
-      inp.placeholder = PLACEHOLDERS[i];
-      inp.value = S.teamNames[i];
-      inp.addEventListener('input', () => { S.teamNames[i] = inp.value; });
-      l.append(chip, inp);
-      box.appendChild(l);
-    }
-  }
-  renderTeamInputs();
+  // فرق أو فردي، والعدد، وخانات الأسماء (الأسماء تنحفظ إذا غيّرتوا العدد)
+  ST.setupPlayers({
+    settings: S.settings, names: S.teamNames,
+    whoSeg: $('#seg-who'), countSeg: $('#seg-count'), countLabel: $('#count-label'), inputs: $('#team-inputs'),
+    onClick: () => sfx.click(),
+  });
 
   $('#btn-teams-next').addEventListener('click', () => {
     sfx.click();
     S.teams = Array.from({ length: S.settings.teams }, (_, i) => ({
-      name: S.teamNames[i].trim() || 'الفريق ' + (i + 1), time: S.settings.time, wins: 0, out: false, points: 0, total: 0,
+      name: S.teamNames[i].trim() || ST.defaultName(S.settings, i), time: S.settings.time, wins: 0, out: false, points: 0, total: 0,
     }));
     buildHud();
     show('s-join');
@@ -308,6 +292,7 @@
     const hud = $('#hud');
     hud.querySelectorAll('.team-box').forEach(b => b.remove());
     hud.classList.toggle('many', S.teams.length > 2);
+    hud.classList.toggle('lots', S.teams.length > 4);
     S.teams.forEach((t, i) => {
       const b = document.createElement('div');
       b.className = 'team-box c' + i;

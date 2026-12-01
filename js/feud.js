@@ -9,11 +9,10 @@
   const EXTRA = 5;                  // «صح بس مو باللستة»
   const MAX_STRIKES = 3;
   const FEEDBACK_MS = 1100;         // نوگف شوية بعد كل جواب حتى الكل يشوف النتيجة
-  const PLACEHOLDERS = ['الصقور', 'النجوم', 'الأسود', 'النسور'];
 
   const S = {
     settings: { teams: 2, count: 3, limit: 15, punish: 'on' },
-    names: ['', '', '', ''],
+    names: ['', '', '', '', '', '', '', ''],
     selected: new Set(FEUD_CATEGORIES.map(c => c.id)),
     teams: [], questions: [], qNum: 0, q: null,
     revealed: [], trapsHit: [], turn: 0, starter: -1,
@@ -55,40 +54,26 @@
   // ---------- الفرق والإعدادات ----------
   $$('.seg').forEach(seg => {
     const key = seg.dataset.key;
+    if (!key) return;          // أزرار فرق/فردي والعدد ينرسمن تحت
     const sync = () => seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(S.settings[key])));
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       sfx.click();
       S.settings[key] = key === 'punish' ? b.dataset.v : Number(b.dataset.v);
       sync();
-      if (key === 'teams') renderTeamInputs();
     }));
     sync();
   });
-  function renderTeamInputs() {
-    const box = $('#team-inputs');
-    box.innerHTML = '';
-    for (let i = 0; i < S.settings.teams; i++) {
-      const l = document.createElement('label');
-      l.className = 'team-input';
-      const chip = document.createElement('span');
-      chip.className = 'chip c' + i;
-      chip.textContent = 'الفريق ' + (i + 1);
-      const inp = document.createElement('input');
-      inp.maxLength = 18;
-      inp.id = 'team' + (i + 1);
-      inp.placeholder = PLACEHOLDERS[i];
-      inp.value = S.names[i];
-      inp.addEventListener('input', () => { S.names[i] = inp.value; });
-      l.append(chip, inp);
-      box.appendChild(l);
-    }
-  }
-  renderTeamInputs();
+  // فرق أو فردي، والعدد، وخانات الأسماء
+  ST.setupPlayers({
+    settings: S.settings, names: S.names,
+    whoSeg: $('#seg-who'), countSeg: $('#seg-count'), countLabel: $('#count-label'), inputs: $('#team-inputs'),
+    onClick: () => sfx.click(),
+  });
 
   $('#btn-teams-next').addEventListener('click', () => {
     sfx.click();
     S.teams = Array.from({ length: S.settings.teams }, (_, i) => ({
-      name: S.names[i].trim() || 'الفريق ' + (i + 1), score: 0, strikes: 0, out: false,
+      name: S.names[i].trim() || ST.defaultName(S.settings, i), score: 0, strikes: 0, out: false,
     }));
     show('f-join');
     if (room && room.count()) { startGame(); return; }
@@ -460,6 +445,7 @@
     const hud = $('#hud');
     hud.innerHTML = '';
     hud.classList.toggle('many', S.teams.length > 2);
+    hud.classList.toggle('lots', S.teams.length > 4);
     S.teams.forEach((t, i) => {
       const b = document.createElement('div');
       b.className = 'team-box c' + i;

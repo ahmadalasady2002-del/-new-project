@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>خمّنها — شنو أندر جواب؟</title>
   <meta name="theme-color" content="#1a1206">
-  <link rel="stylesheet" href="css/fonts.css?v=202611301139">
-  <link rel="stylesheet" href="css/style.css?v=202611301139">
-  <link rel="stylesheet" href="css/feud.css?v=202611301139">
+  <link rel="stylesheet" href="css/fonts.css?v=202612011838">
+  <link rel="stylesheet" href="css/style.css?v=202612011838">
+  <link rel="stylesheet" href="css/feud.css?v=202612011838">
 </head>
 <body class="tv feud">
   <div class="glow"></div>
@@ -34,7 +34,7 @@
     <div class="panel wide">
       <h2>طريقة اللعب</h2>
       <ol class="howto">
-        <li>تنقسمون <b>2 أو 3 أو 4 فرق</b>، وواحد يصير <b>الحكم</b> ويصوّر الـQR بموبايله.</li>
+        <li>تلعبون <b>فرق</b> (2 لحد 4) أو <b>فردي</b> (كل واحد لحاله، 2 لحد 8 لاعبين)، وواحد يصير <b>الحكم</b> ويصوّر الـQR بموبايله.</li>
         <li>يطلع سؤال مثل «اذكر دولة عربية»، وعلى الشاشة <b>10 أجوبة مخفية</b>.</li>
         <li>الأجوبة مرتبة من المعروفة للنادرة، و<b>كل ما يكون الجواب أندر نقاطه أكثر</b> (من 10 لحد 55).</li>
         <li>الفرق تتناوب، وكل فريق يگول <b>جواب واحد</b> بدوره قبل ما يخلص الوقت.</li>
@@ -62,8 +62,9 @@
   <!-- الفرق والإعدادات -->
   <section id="f-teams" class="screen">
     <div class="panel">
-      <h2>قسّموا الفرق وسمّوها</h2>
-      <div class="setting"><span>عدد الفرق</span><div class="seg" data-key="teams"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+      <h2>قسّموا الفرق (أو كل واحد لحاله) وسمّوهم</h2>
+      <div class="setting"><span>فرق لو فردي؟</span><div class="seg" id="seg-who"><button data-v="teams">فرق 👥</button><button data-v="solo">فردي 👤</button></div></div>
+      <div class="setting"><span id="count-label">عدد الفرق</span><div class="seg" id="seg-count"></div></div>
       <div id="team-inputs"></div>
       <div class="settings">
         <div class="setting"><span>عدد الأسئلة</span><div class="seg" data-key="count"><button data-v="3">3</button><button data-v="5">5</button><button data-v="7">7</button></div></div>
@@ -130,13 +131,13 @@
 
   <div class="toast" id="toast"></div>
 
-  <script src="vendor/peerjs.min.js?v=202611301139"></script>
-  <script src="vendor/qrcode.js?v=202611301139"></script>
-  <script src="js/data/feud-questions.js?v=202611301139"></script>
-  <script src="js/data/punishments.js?v=202611301139"></script>
-  <script src="js/common.js?v=202611301139"></script>
-  <script src="js/net.js?v=202611301139"></script>
-  <script src="js/feud-ref.js?v=202611301139"></script>
-  <script src="js/feud.js?v=202611301139"></script>
+  <script src="vendor/peerjs.min.js?v=202612011838"></script>
+  <script src="vendor/qrcode.js?v=202612011838"></script>
+  <script src="js/data/feud-questions.js?v=202612011838"></script>
+  <script src="js/data/punishments.js?v=202612011838"></script>
+  <script src="js/common.js?v=202612011838"></script>
+  <script src="js/net.js?v=202612011838"></script>
+  <script src="js/feud-ref.js?v=202612011838"></script>
+  <script src="js/feud.js?v=202612011838"></script>
 </body>
 </html>

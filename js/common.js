@@ -180,5 +180,61 @@
     return { total: list.length, failed };
   }
 
-  window.ST = { params, peerOptions, peerQuery, PREFIX, randomCode, shuffle, sfx, music, prepareOffline };
+  // ---------- فرق أو فردي ----------
+  // ويا الفرق: 2-4 فرق. فردي: 2-8 لاعبين، كل واحد لحاله.
+  const TEAM_PH = ['الصقور', 'النجوم', 'الأسود', 'النسور'];
+  const SOLO_PH = ['أحمد', 'زينب', 'علي', 'مريم', 'حسين', 'نور', 'مصطفى', 'سارة'];
+  const isSolo = settings => settings.who === 'solo';
+  function defaultName(settings, i) { return (isSolo(settings) ? 'اللاعب ' : 'الفريق ') + (i + 1); }
+
+  // يرسم أزرار «فرق/فردي» والعدد وخانات الأسماء. settings.teams = العدد، names = مصفوفة 8 أسماء
+  function setupPlayers({ settings, names, whoSeg, countSeg, countLabel, inputs, onClick }) {
+    if (!settings.who) settings.who = 'teams';
+    function renderCount() {
+      const opts = isSolo(settings) ? [2, 3, 4, 5, 6, 7, 8] : [2, 3, 4];
+      if (opts.indexOf(settings.teams) === -1) settings.teams = Math.min(Math.max(settings.teams, opts[0]), opts[opts.length - 1]);
+      countSeg.innerHTML = '';
+      opts.forEach(n => {
+        const b = document.createElement('button');
+        b.textContent = n;
+        b.className = n === settings.teams ? 'on' : '';
+        b.addEventListener('click', () => { onClick && onClick(); settings.teams = n; render(); });
+        countSeg.appendChild(b);
+      });
+      countLabel.textContent = isSolo(settings) ? 'عدد اللاعبين' : 'عدد الفرق';
+      const tl = document.getElementById('time-label');
+      if (tl) tl.textContent = isSolo(settings) ? 'وقت كل لاعب' : 'وقت كل فريق';
+      whoSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === settings.who));
+    }
+    function renderInputs() {
+      inputs.innerHTML = '';
+      const ph = isSolo(settings) ? SOLO_PH : TEAM_PH;
+      inputs.classList.toggle('two-col', settings.teams > 4);
+      for (let i = 0; i < settings.teams; i++) {
+        const l = document.createElement('label');
+        l.className = 'team-input';
+        const chip = document.createElement('span');
+        chip.className = 'chip c' + i;
+        chip.textContent = defaultName(settings, i);
+        const inp = document.createElement('input');
+        inp.maxLength = 18;
+        inp.id = 'team' + (i + 1);
+        inp.placeholder = ph[i];
+        inp.value = names[i] || '';
+        inp.addEventListener('input', () => { names[i] = inp.value; });
+        l.append(chip, inp);
+        inputs.appendChild(l);
+      }
+    }
+    function render() { renderCount(); renderInputs(); }
+    whoSeg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      onClick && onClick();
+      settings.who = b.dataset.v;
+      render();
+    }));
+    render();
+    return { render };
+  }
+
+  window.ST = { params, peerOptions, peerQuery, PREFIX, randomCode, shuffle, sfx, music, prepareOffline, setupPlayers, defaultName, isSolo };
 })();

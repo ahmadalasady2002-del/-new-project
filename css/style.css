@@ -475,3 +475,23 @@ body[data-phase="speedReady"] .r-card { border-color: #f59e0b; box-shadow: 0 0 2
 .feud-promo { display: inline-block; margin-top: calc(var(--u) * 1.2); padding: .5em 1.4em; border-radius: 999px; text-decoration: none;
   color: #1c1004; background: linear-gradient(135deg, #fde68a, #f59e0b); font-weight: 800; font-size: calc(var(--u) * 1.8); box-shadow: 0 0 24px #f59e0b55; }
 .feud-promo b { font-family: 'Lalezar', 'Cairo', sans-serif; font-weight: 400; font-size: 1.2em; }
+
+/* ---------- فردي: لحد 8 لاعبين ---------- */
+:root { --t5: #fdba74; --t6: #f87171; --t7: #a5f3fc; --t8: #d9f99d; }
+.team-box.c4, .r-team.c4, .chip.c4 { --tc: var(--t5); }
+.team-box.c5, .r-team.c5, .chip.c5 { --tc: var(--t6); }
+.team-box.c6, .r-team.c6, .chip.c6 { --tc: var(--t7); }
+.team-box.c7, .r-team.c7, .chip.c7 { --tc: var(--t8); }
+.chip.c4, .chip.c5, .chip.c6, .chip.c7 { color: var(--tc); }
+/* أكثر من 4: صناديق أصغر حتى تكفي بسطر واحد */
+.hud.lots { gap: calc(var(--u) * .8); }
+.hud.lots .team-box { min-width: calc(var(--u) * 10.5); padding: calc(var(--u) * .5) calc(var(--u) * 1) calc(var(--u) * 1.1); }
+.hud.lots .team-box .t-name { font-size: calc(var(--u) * 1.5); max-width: calc(var(--u) * 12); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud.lots .team-box .t-time { font-size: calc(var(--u) * 3.2) !important; }
+.hud.lots .team-box .t-pts { font-size: calc(var(--u) * 1.5); }
+.hud.lots .team-box .turn { font-size: calc(var(--u) * 1.1); }
+.hud.lots .team-box.active { transform: scale(1.04); }
+/* خانات الأسماء بعمودين إذا أكثر من 4 */
+#team-inputs.two-col { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(var(--u) * 1.2); }
+#team-inputs.two-col .team-input { margin: calc(var(--u) * .6) 0; }
+#team-inputs.two-col .team-input input { font-size: calc(var(--u) * 2); min-width: 0; }
