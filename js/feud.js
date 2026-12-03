@@ -1,12 +1,10 @@
-// «خمّنها»: شاشة التلفزيون. سؤال بيه 10 أجوبة مخفية (النادر نقاطه أكثر) و3 فخاخ.
+// «خمّنها»: شاشة التلفزيون. سؤال بيه 10 أجوبة مخفية (النادر نقاطه أكثر).
 (function () {
   const { sfx, shuffle } = ST;
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
 
   const pts = i => 10 + i * 5;      // الجواب رقم 1 = 10 نقاط … رقم 10 = 55
-  const TRAP = 15;                  // خصم الفخ
-  const EXTRA = 5;                  // «صح بس مو باللستة»
   const MAX_STRIKES = 3;
   const FEEDBACK_MS = 1100;         // نوگف شوية بعد كل جواب حتى الكل يشوف النتيجة
 
@@ -15,7 +13,7 @@
     names: ['', '', '', '', '', '', '', ''],
     selected: new Set(FEUD_CATEGORIES.map(c => c.id)),
     teams: [], questions: [], qNum: 0, q: null,
-    revealed: [], trapsHit: [], turn: 0, starter: -1,
+    revealed: [], turn: 0, starter: -1,
     phase: 'setup', paused: false, busy: false, left: 0,
     punish: null, winners: null,
   };
@@ -134,9 +132,7 @@
     switch (msg.cmd) {
       case 'start': startQuestion(); break;
       case 'hit': hit(msg.i); break;
-      case 'trap': trap(msg.i); break;
       case 'wrong': wrong(false); break;
-      case 'extra': extra(); break;
       case 'next': next(); break;
       case 'pause': togglePause(); break;
       case 'newGame': startGame(); break;
@@ -153,10 +149,9 @@
       qNum: S.qNum, qTotal: S.questions.length,
       cat: S.q ? S.q.cat : '', q: S.q ? S.q.q : '',
       answers: S.q ? S.q.a.map((a, i) => ({ a, pts: pts(i), rev: !!S.revealed[i], by: S.revealed[i] ? S.revealed[i].by : null })) : [],
-      traps: S.q ? S.q.t.map((a, i) => ({ a, hit: !!S.trapsHit[i] })) : [],
       turn: S.turn, left: S.phase === 'answer' && S.settings.limit ? Math.max(0, Math.ceil(S.left)) : null,
       teams: S.teams.map(t => ({ name: t.name, score: t.score, strikes: t.strikes, out: t.out })),
-      maxStrikes: MAX_STRIKES, extraPts: EXTRA,
+      maxStrikes: MAX_STRIKES,
       winners: S.winners, punish: S.punish, muted: sfx.muted,
     };
   }
@@ -216,7 +211,6 @@
     S.qNum++;
     markSeen(S.q.q);
     S.revealed = [];
-    S.trapsHit = [];
     S.teams.forEach(t => { t.strikes = 0; t.out = false; });
     S.starter = (S.starter + 1) % S.teams.length;
     S.turn = S.starter;
@@ -255,31 +249,11 @@
     afterFeedback(passTurn);
   }
 
-  function trap(i) {
-    if (!canAct() || !S.q || S.trapsHit[i] || i < 0 || i > 2) return;
-    S.trapsHit[i] = true;
-    team().score -= TRAP;
-    team().strikes++;
-    sfx.buzzer();
-    fx('trap', `💣 فخ! «${S.q.t[i]}» −${TRAP}`);
-    flash(S.turn, `−${TRAP}`);
-    afterFeedback(passTurn);
-  }
-
   function wrong(timeout) {
     if (!canAct()) return;
     team().strikes++;
     sfx.skip();
     fx('bad', timeout ? '⏰ خلص الوقت ❌' : '❌');
-    afterFeedback(passTurn);
-  }
-
-  function extra() {
-    if (!canAct()) return;
-    team().score += EXTRA;
-    sfx.correct();
-    fx('good', `✓ صح! +${EXTRA}`);
-    flash(S.turn, `+${EXTRA}`, 'gain');
     afterFeedback(passTurn);
   }
 

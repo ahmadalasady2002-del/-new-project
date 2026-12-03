@@ -38,12 +38,9 @@
       const live = st.phase === 'answer' && !st.paused && !st.busy;
       // أكثر زر ينداس (غلط) فوگ، قبل الأجوبة
       if (st.phase === 'answer') {
-        const row = el('div', 'fr-row');
         const w = btn('wrong', '❌ غلط', () => send('wrong'));
-        const x = btn('extra', `✓ صح بس مو باللستة +${st.extraPts}`, () => send('extra'));
-        w.disabled = x.disabled = !live;
-        row.append(w, x);
-        box.appendChild(row);
+        w.disabled = !live;
+        box.appendChild(w);
       }
       const list = el('div', 'fr-list');
       st.answers.forEach((a, i) => {
@@ -56,14 +53,6 @@
         list.appendChild(b);
       });
       box.appendChild(list);
-      box.appendChild(el('div', 'fr-sub', '💣 فخاخ (تخصم نقاط):'));
-      const traps = el('div', 'fr-traps');
-      st.traps.forEach((t, i) => {
-        const b = btn('trap' + (t.hit ? ' done' : ''), '💣 ' + t.a, () => send({ cmd: 'trap', i }));
-        b.disabled = t.hit || !live;
-        traps.appendChild(b);
-      });
-      box.appendChild(traps);
 
     }
 
