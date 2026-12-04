@@ -141,6 +141,32 @@ body.feud.has-ref #btn-host { opacity: .5; }
   #f-game { padding: calc(var(--u) * 1) calc(var(--u) * 2); gap: calc(var(--u) * .6); }
   #f-game .team-box .t-time { font-size: calc(var(--u) * 3.4); }
 }
+/* 3 لاعبين أو أكثر: صناديق بسطر واحد وتصغر حتى تبقى الأجوبة واضحة */
+#f-game .hud.many { flex-wrap: nowrap; gap: calc(var(--u) * 1); width: 100%; }
+#f-game .hud.many .team-box { flex: 1 1 0; min-width: 0; max-width: calc(var(--u) * 24); padding: calc(var(--u) * .6) calc(var(--u) * 1) calc(var(--u) * 1); }
+#f-game .hud.many .team-box .t-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#f-game .hud.many .team-box .t-time { font-size: calc(var(--u) * 3.6) !important; }
+#f-game .hud.lots { gap: calc(var(--u) * .6); }
+#f-game .hud.lots .team-box { padding: calc(var(--u) * .4) calc(var(--u) * .5) calc(var(--u) * .8); }
+#f-game .hud.lots .team-box .t-name { font-size: calc(var(--u) * 1.4); }
+#f-game .hud.lots .team-box .t-time { font-size: calc(var(--u) * 2.6) !important; line-height: 1.1; }
+#f-game .hud.lots .team-box .t-strikes { font-size: calc(var(--u) * 1); }
+#f-game .hud.lots .team-box .turn { font-size: calc(var(--u) * 1); }
+#f-game .hud { flex: none; }
+#f-game .hud.many { padding-left: calc(var(--u) * 5); box-sizing: border-box; }
+#f-game .stage { min-height: 0; }
+#f-game .board { min-height: calc(var(--u) * 22); }
+#f-game .hud.many .team-box .t-time { white-space: nowrap; }
+@media (orientation: portrait) {
+  #f-game .hud.lots { flex-wrap: wrap; gap: calc(var(--u) * .4); row-gap: calc(var(--u) * .9); }
+  #f-game .hud.lots .team-box { flex: 0 0 calc(25% - var(--u) * .4); max-width: none; padding: calc(var(--u) * .25) calc(var(--u) * .3) calc(var(--u) * .55); }
+  #f-game .hud.lots .team-box .t-name { font-size: calc(var(--u) * .95); }
+  #f-game .hud.lots .team-box .t-time { font-size: calc(var(--u) * 1.7) !important; }
+  #f-game .hud.lots .team-box .t-strikes, #f-game .hud.lots .team-box .turn { font-size: calc(var(--u) * .6); }
+  #f-game .board { min-height: calc(var(--u) * 16); }
+  #f-game .slot { line-height: 1; padding-block: 0; font-size: calc(var(--u) * 1.4); }
+  #f-game .slot .n { width: 1.3em; height: 1.3em; }
+}
 
 /* فردي: ألوان اللاعبين 5-8 */
 .slot.by.c4 { box-shadow: inset -8px 0 0 var(--t5); }
