@@ -14,12 +14,14 @@ const COVER_HIT = 0.06;            // إذا الجسم غطى 6% من المر�
 const KEY_POINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
 
 const S = {
-  settings: { players: 2, rounds: 8, speed: 'normal', cam: 'user' },
+  settings: { players: 2, rounds: 8, speed: 'normal', cam: 'user', mode: 'dodge' },
   names: ['', '', '', ''],
   players: [], round: 0, phase: 'setup', paused: false,
   boxes: [], boxesAt: 0, mirror: true,
   live: [],                        // أجسام الكاميرا الحالية (مرتبة حسب اللاعب)
   handsSince: 0, winner: -1, confetti: [],
+  floaters: [], balloons: [], pops: [], wall: null, sign: null,
+  hist: [], bal: null, simon: null, freeze: null,
 };
 window.__DODGE = S;
 try { Object.assign(S.settings, JSON.parse(localStorage.getItem('st-dodge') || '{}').settings || {}); } catch (e) { /* ignore */ }
@@ -30,7 +32,31 @@ const nameOf = i => (S.names[i] || '').trim() || 'اللاعب ' + (i + 1);
 // ---------- التنقل ----------
 function show(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { sfx.click(); show(b.dataset.go); }));
-$('#btn-start').addEventListener('click', () => { sfx.unlock(); sfx.click(); renderSetup(); show('d-setup'); loadModel().catch(() => {}); });
+const MODE_INFO = {
+  dodge: { icon: '✖', name: 'تفاداها', rule: 'بالصفر تنلقط صورة — بعّدوا أجسامكم عن مربعات الـ✖' },
+  balloons: { icon: '🎈', name: 'فقّع البالونات', rule: 'فقّعوا البالونات بإيديكم — الذهبي +30 والقنبلة 💣 −20' },
+  wall: { icon: '🧱', name: 'الجدار', rule: 'سوّوا نفس الشكل اللي بالجدار قبل ما يوصلكم' },
+  freeze: { icon: '🥶', name: 'تجمّد', rule: 'ارقصوا، ولما توگف الأغنية تجمّدوا! اللي يتحرك يخسر' },
+  simon: { icon: '🙋', name: 'سوّي مثلي', rule: 'تطلع حركة، وأسرع واحد يسويها ياخذ نقاط أكثر' },
+};
+(function renderModes() {
+  const grid = $('#d-modes');
+  Object.entries(MODE_INFO).forEach(([id, m]) => {
+    const b = document.createElement('button');
+    b.className = 'cat-tile d-mode';
+    b.innerHTML = '<span class="ic"></span><span class="nm"></span><span class="ct"></span>';
+    b.querySelector('.ic').textContent = m.icon;
+    b.querySelector('.nm').textContent = m.name;
+    b.querySelector('.ct').textContent = m.rule;
+    b.addEventListener('click', () => {
+      sfx.unlock(); sfx.click();
+      S.settings.mode = id;
+      renderSetup(); show('d-setup');
+      loadModel().catch(() => {});
+    });
+    grid.appendChild(b);
+  });
+})();
 
 let toastTimer;
 function toast(msg, ms = 2600) {
@@ -44,6 +70,9 @@ $('#btn-mute').addEventListener('click', () => { sfx.unlock(); sfx.setMuted(!sfx
 // ---------- الإعدادات ----------
 function markSeg(seg, v) { seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v))); }
 function renderSetup() {
+  const mi = MODE_INFO[S.settings.mode] || MODE_INFO.dodge;
+  $('#d-setup-title').textContent = `${mi.icon} ${mi.name} — منو يلعب؟`;
+  $('#d-mode-rule').textContent = mi.rule;
   markSeg($('#seg-players'), S.settings.players);
   $$('.seg[data-key]').forEach(seg => markSeg(seg, S.settings[seg.dataset.key]));
   const box = $('#d-names');
@@ -268,13 +297,17 @@ function loop() {
   const tick = now => {
     raf = requestAnimationFrame(tick);
     if (!stream) return;
-    if (S.phase !== 'shot' && now - lastDetect > 110) {
+    const mode = MODES[S.settings.mode] || MODES.dodge;
+    if (S.phase !== 'shot' && now - lastDetect > (S.phase === 'play' && mode.detectMs || 110)) {
       lastDetect = now;
       detect(res => {
         const bodies = (res.landmarks || []).map(bodyInfo);
         S.live = assign(bodies).map(a => (a ? a.b : null));
       });
+      S.hist.push({ t: now, live: S.live });
+      while (S.hist.length && now - S.hist[0].t > 1500) S.hist.shift();
       checkHands(now);
+      if (S.phase === 'play' && mode.onPose) mode.onPose(now);
     }
     render(now);
   };
@@ -289,6 +322,8 @@ function render(now) {
     const k = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) * (1 - 0.25 * Math.sin(t * Math.PI));
     drawBox(ctx, b, k);
   });
+  const mode = MODES[S.settings.mode] || MODES.dodge;
+  if (mode.draw) mode.draw(now);
   // أسامي اللاعبين فوق روسهم
   S.live.forEach((b, i) => {
     if (!b) return;
@@ -300,7 +335,25 @@ function render(now) {
       label(ctx, nameOf(i), x, y, COLORS[i], H * 0.04);
     }
   });
+  drawFloaters(now);
   if (S.confetti.length) drawConfetti();
+}
+// كتابة تطلع فوق راس اللاعب وتصعد شوية وتختفي
+function floater(text, x, y, color, dur = 1600, size = 0.06) {
+  S.floaters.push({ text, x, y, color, t0: performance.now(), dur, size });
+}
+function floaterOver(i, text, dur) {
+  const b = S.live[i];
+  if (b) floater(text, b.headX, Math.max(0.12, b.top - 0.14), COLORS[i], dur);
+}
+function drawFloaters(now) {
+  S.floaters = S.floaters.filter(f => now - f.t0 < f.dur);
+  S.floaters.forEach(f => {
+    const t = (now - f.t0) / f.dur;
+    ctx.save(); ctx.globalAlpha = t > 0.75 ? (1 - t) / 0.25 : 1;
+    label(ctx, f.text, f.x * W, (f.y - t * 0.06) * H, f.color, H * f.size);
+    ctx.restore();
+  });
 }
 
 // ارفع الإيدين الثنتين فوق الراس = يلا
@@ -320,6 +373,9 @@ function checkHands(now) {
 function newGame() {
   S.players = [...Array(S.settings.players).keys()].map(i => ({ name: nameOf(i), score: 0, last: null }));
   S.round = 0; S.boxes = []; S.winner = -1; S.confetti = []; S.paused = false;
+  S.floaters = []; S.balloons = []; S.pops = []; S.wall = null; S.sign = null; S.lastType = null;
+  S.bal = null; S.simon = null; S.freeze = null;
+  dance.stop();
   $('#overlay').classList.remove('show');
   $('#shot').classList.remove('show');
   buildHud();
@@ -351,7 +407,7 @@ function updateHud(deltas) {
     el.querySelector('.sc').textContent = S.players[i].score;
     const dl = el.querySelector('.dl');
     if (deltas) {
-      dl.textContent = '+' + deltas[i]; dl.classList.remove('pop'); void dl.offsetWidth; dl.classList.add('pop');
+      dl.textContent = (deltas[i] >= 0 ? '+' : '') + deltas[i]; dl.classList.remove('pop'); void dl.offsetWidth; dl.classList.add('pop');
     }
   });
 }
@@ -371,20 +427,34 @@ async function nextRound() {
   const tok = ++gameToken;
   S.round++;
   $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds}`;
-  const pattern = makePattern(S.round);
-  S.phase = 'count';
   setPhase('count');
-  if (pattern.hint) { msg(pattern.hint); sfx.pass(); await sleep(1300); msg(''); }
-  await waitPause(tok); if (tok !== gameToken) return;
-  S.boxes = pattern.boxes; S.boxesAt = performance.now();
-  const step = SPEED[S.settings.speed] || 1000;
+  const mode = MODES[S.settings.mode] || MODES.dodge;
+  await mode.round(tok);
+  if (tok !== gameToken) return;
+  if (S.round >= S.settings.rounds) { endGame(); return; }
+  S.phase = 'count';
+  await sleep(900);
+  await waitPause(tok);
+  if (tok !== gameToken) return;
+  nextRound();
+}
+// عد تنازلي 3، 2، 1 (يرجع false إذا انلغت اللعبة)
+async function countdown(tok, step = SPEED[S.settings.speed] || 1000) {
   for (let n = 3; n >= 1; n--) {
-    await waitPause(tok); if (tok !== gameToken) return;
+    await waitPause(tok); if (tok !== gameToken) return false;
     count(n); sfx.tick();
     await sleep(step);
   }
   count('');
+  await waitPause(tok);
+  return tok === gameToken;
+}
+async function dodgeRound(tok) {
+  const pattern = makePattern(S.round);
+  if (pattern.hint) { msg(pattern.hint); sfx.pass(); await sleep(1300); msg(''); }
   await waitPause(tok); if (tok !== gameToken) return;
+  S.boxes = pattern.boxes; S.boxesAt = performance.now();
+  if (!await countdown(tok)) return;
   await snapshot(tok);
 }
 function count(n) {
@@ -476,12 +546,6 @@ async function snapshot(tok) {
   await sleep(3300);
   if (tok !== gameToken) return;
   $('#shot').classList.remove('show');
-  if (S.round >= S.settings.rounds) { endGame(); return; }
-  S.phase = 'count';
-  await sleep(900);
-  await waitPause(tok);
-  if (tok !== gameToken) return;
-  nextRound();
 }
 // منو لمس شنو
 function judge(res, final) {
@@ -567,6 +631,8 @@ function tint(mask, rgb) {
 
 // ---------- النهاية ----------
 function endGame() {
+  dance.stop();
+  S.balloons = []; S.wall = null; S.sign = null;
   S.phase = 'end';
   setPhase('end');
   const ranked = S.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.score - a.score);
@@ -611,6 +677,8 @@ function drawConfetti() {
 // ---------- إيقاف وطلعة ----------
 function togglePause() {
   S.paused = !S.paused;
+  if (S.paused) { dance.pause(); S.pausedAt = performance.now(); }
+  else { dance.resume(); if (S.wall && S.pausedAt) S.wall.t0 += performance.now() - S.pausedAt; }
   $('#btn-pause').textContent = S.paused ? '▶' : '⏸';
   msg(S.paused ? 'موقفة ⏸<small>ارفعوا إيديكم فوق راسكم حتى نكمل</small>' : '');
 }
@@ -618,7 +686,8 @@ $('#btn-pause').addEventListener('click', () => { sfx.click(); togglePause(); })
 function exitGame() {
   sfx.click();
   gameToken++;
-  S.phase = 'setup'; S.paused = false; S.boxes = [];
+  S.phase = 'setup'; S.paused = false; S.boxes = []; S.balloons = []; S.wall = null; S.sign = null;
+  dance.stop();
   cancelAnimationFrame(raf);
   $('#overlay').classList.remove('show');
   msg(''); count('');
@@ -627,3 +696,427 @@ function exitGame() {
   show('d-setup');
 }
 $('#btn-exit').addEventListener('click', () => { if (confirm('تطلعون من اللعبة؟')) exitGame(); });
+
+// ======================= باقي ألعاب الحركة =======================
+
+// ---------- موسيقى الرقص (لعبة تجمّد) ----------
+const dance = (() => {
+  let ac = null, timer = null, step = 0, paused = false;
+  const NOTES = [262, 330, 392, 330, 294, 349, 440, 392];
+  function a() {
+    if (!ac) { const C = window.AudioContext || window.webkitAudioContext; if (C) ac = new C(); }
+    if (ac && ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function hit(freq, dur, type, vol, slide) {
+    const c = a(); if (!c || sfx.muted) return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function noise(dur, vol) {
+    const c = a(); if (!c || sfx.muted) return;
+    const b = c.createBuffer(1, Math.floor(c.sampleRate * dur), c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    src.buffer = b; f.type = 'highpass'; f.frequency.value = 5000; g.gain.value = vol;
+    src.connect(f).connect(g).connect(c.destination); src.start();
+  }
+  function tick() {
+    if (paused) return;
+    const i = step % 16;
+    if (i % 4 === 0) hit(150, 0.25, 'sine', 0.7, 45);               // طبل
+    if (i % 4 === 2) noise(0.05, 0.25);                               // هاي هات
+    if (i === 4 || i === 12) noise(0.14, 0.4);                        // تصفيقة
+    if (i % 4 === 0) hit(NOTES[(step >> 3) % 8] / 2, 0.3, 'triangle', 0.16);
+    if (i % 2 === 0) hit(NOTES[((step >> 1) + (step >> 4)) % 8], 0.16, 'square', 0.045);
+    step++;
+  }
+  return {
+    get playing() { return !!timer; },
+    start() { if (timer) return; step = 0; paused = false; a(); timer = setInterval(tick, 121); },
+    stop(scratch) { if (timer && scratch) hit(900, 0.4, 'sawtooth', 0.18, 70); clearInterval(timer); timer = null; },
+    pause() { paused = true; },
+    resume() { paused = false; },
+  };
+})();
+
+// ---------- وضعيات الجسم (للجدار وسوّي مثلي) ----------
+const J = (b, k) => ({ x: b.pts[k].x * W, y: b.pts[k].y * H, v: b.pts[k].v });
+const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+const vis = (b, ks, t = 0.45) => ks.every(k => b.pts[k].v > t);
+function frame(b) {
+  const P = k => J(b, k);
+  const s11 = P(11), s12 = P(12), h23 = P(23), h24 = P(24);
+  const sh = Math.max(20, dist(s11, s12));
+  const ok = h23.v > 0.4 && h24.v > 0.4 && s11.v > 0.4 && s12.v > 0.4;
+  const torso = ok ? Math.max(sh * 0.8, (h23.y + h24.y) / 2 - (s11.y + s12.y) / 2) : sh * 1.5;
+  return { P, sh, torso };
+}
+// كم مايل الجسم لصفحة اللاعب اليمين (موجب) أو اليسار (سالب)
+function lean(b) {
+  const { P, torso } = frame(b);
+  const l = P(23), r = P(24), dx = r.x - l.x, dy = r.y - l.y, len = Math.hypot(dx, dy) || 1;
+  const sx = (P(11).x + P(12).x) / 2 - (l.x + r.x) / 2, sy = (P(11).y + P(12).y) / 2 - (l.y + r.y) / 2;
+  return (sx * dx + sy * dy) / len / torso;
+}
+const DEF_FIG = { head: [50, 15], neck: [50, 28], hip: [50, 60], lE: [40, 44], lH: [38, 58], rE: [60, 44], rH: [62, 58], lK: [44, 78], lF: [42, 96], rK: [56, 78], rF: [58, 96] };
+const fig = o => Object.assign({}, DEF_FIG, o);
+const POSES = {
+  handsUp: { name: 'الإيدين الثنتين فوگ 🙌', fig: fig({ lE: [38, 16], lH: [36, 2], rE: [62, 16], rH: [64, 2] }),
+    test: b => vis(b, [0, 15, 16]) && b.pts[15].y < b.pts[0].y && b.pts[16].y < b.pts[0].y },
+  rightUp: { name: 'إيدك اليمين فوگ ☝️', fig: fig({ rE: [62, 16], rH: [64, 2] }),
+    test: b => vis(b, [0, 15, 16, 11]) && b.pts[16].y < b.pts[0].y && b.pts[15].y > b.pts[11].y },
+  leftUp: { name: 'إيدك اليسار فوگ ☝️', fig: fig({ lE: [38, 16], lH: [36, 2] }),
+    test: b => vis(b, [0, 15, 16, 12]) && b.pts[15].y < b.pts[0].y && b.pts[16].y > b.pts[12].y },
+  tPose: { name: 'افتح إيديك مثل الطيارة ✈️', fig: fig({ lE: [30, 29], lH: [12, 29], rE: [70, 29], rH: [88, 29] }),
+    test: b => {
+      if (!vis(b, [11, 12, 15, 16])) return false;
+      const { P, sh, torso } = frame(b);
+      return Math.abs(P(15).y - P(11).y) < 0.4 * torso && Math.abs(P(16).y - P(12).y) < 0.4 * torso && dist(P(15), P(11)) > 0.85 * sh && dist(P(16), P(12)) > 0.85 * sh;
+    } },
+  squat: { name: 'اقعد (قرفصاء) 🏋️', fig: fig({ head: [50, 30], neck: [50, 42], hip: [50, 68], lE: [38, 52], lH: [28, 50], rE: [62, 52], rH: [72, 50], lK: [34, 70], lF: [38, 94], rK: [66, 70], rF: [62, 94] }),
+    test: b => {
+      if (!vis(b, [23, 24, 25, 26])) return false;
+      const { P, torso } = frame(b);
+      return (P(25).y + P(26).y) / 2 - (P(23).y + P(24).y) / 2 < 0.5 * torso;
+    } },
+  oneLeg: { name: 'ارفع رجل وحدة 🦩', fig: fig({ rK: [64, 68], rF: [56, 78] }),
+    test: b => {
+      if (!vis(b, [27, 28], 0.4)) return false;
+      const { P, torso } = frame(b);
+      return Math.abs(P(27).y - P(28).y) > 0.3 * torso;
+    } },
+  handsOnHead: { name: 'إيديك على راسك 🙆', fig: fig({ lE: [32, 20], lH: [43, 7], rE: [68, 20], rH: [57, 7] }),
+    test: b => {
+      if (!vis(b, [0, 11, 12, 15, 16])) return false;
+      const { P, sh } = frame(b);
+      return dist(P(15), P(0)) < 1.1 * sh && dist(P(16), P(0)) < 1.1 * sh && P(15).y < P(11).y && P(16).y < P(12).y;
+    } },
+  handsOnHips: { name: 'إيديك على خصرك 💁', fig: fig({ lE: [32, 46], lH: [43, 58], rE: [68, 46], rH: [57, 58] }),
+    test: b => {
+      if (!vis(b, [11, 12, 15, 16, 23, 24])) return false;
+      const { P, sh } = frame(b);
+      return dist(P(15), P(23)) < 0.75 * sh && dist(P(16), P(24)) < 0.75 * sh && P(15).y > P(11).y + 0.3 * sh && P(16).y > P(12).y + 0.3 * sh;
+    } },
+  leanRight: { name: 'ميل لصفحتك اليمين ↗️', fig: fig({ head: [66, 17], neck: [61, 30], lE: [52, 44], lH: [50, 58], rE: [70, 44], rH: [74, 57] }),
+    test: b => vis(b, [11, 12, 23, 24]) && lean(b) > 0.28 },
+  leanLeft: { name: 'ميل لصفحتك اليسار ↖️', fig: fig({ head: [34, 17], neck: [39, 30], lE: [30, 44], lH: [26, 57], rE: [48, 44], rH: [50, 58] }),
+    test: b => vis(b, [11, 12, 23, 24]) && lean(b) < -0.28 },
+};
+const EASY_POSES = ['handsUp', 'tPose', 'handsOnHead', 'squat', 'rightUp', 'leftUp'];
+function pickPose() {
+  const pool = (S.round <= 2 ? EASY_POSES : Object.keys(POSES)).filter(k => k !== S.lastType);
+  const k = pool[Math.floor(Math.random() * pool.length)];
+  S.lastType = k;
+  return POSES[k];
+}
+// رسمة الشكل (عصا). بالكاميرا الخلفية نقلبها حتى يمين اللاعب يبقى يمين
+function drawFigure(g, f, cx, cy, size, style, lw) {
+  const flip = !S.mirror;
+  const pt = k => [cx + ((flip ? 100 - f[k][0] : f[k][0]) - 50) / 100 * size, cy + (f[k][1] - 50) / 100 * size];
+  g.save();
+  g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = style; g.fillStyle = style; g.lineWidth = lw;
+  const path = ks => { g.beginPath(); ks.forEach((k, i) => { const [x, y] = pt(k); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.stroke(); };
+  path(['neck', 'hip']); path(['lH', 'lE', 'neck', 'rE', 'rH']); path(['lF', 'lK', 'hip', 'rK', 'rF']);
+  const [hx, hy] = pt('head');
+  g.beginPath(); g.arc(hx, hy, size * 0.095, 0, Math.PI * 2); g.fill();
+  g.restore();
+}
+// هل اللاعب سوّى الوضعية بآخر لحظات؟
+function heldRecently(i, pose, ms = 400) {
+  const now = performance.now();
+  if (S.live[i] && pose.test(S.live[i])) return true;
+  return S.hist.some(h => now - h.t < ms && h.live[i] && pose.test(h.live[i]));
+}
+// انتظار بالوقت الحقيقي (والإيقاف المؤقت ما ينحسب)
+async function pausableSleep(tok, ms) {
+  let end = performance.now() + ms;
+  while (tok === gameToken && performance.now() < end) {
+    if (S.paused) { const p0 = performance.now(); await waitPause(tok); end += performance.now() - p0; continue; }
+    await sleep(Math.min(100, end - performance.now()));
+  }
+}
+function finishRound(deltas, texts) {
+  S.players.forEach((p, i) => { p.score = Math.max(0, p.score + deltas[i]); p.last = deltas[i]; });
+  texts.forEach((t, i) => { if (t) floaterOver(i, t, 2200); });
+  updateHud(deltas);
+}
+
+// ---------- 🧱 الجدار ----------
+const wallCv = document.createElement('canvas');
+function buildWall(pose) {
+  wallCv.width = W; wallCv.height = H;
+  const g = wallCv.getContext('2d');
+  g.fillStyle = '#9a3412'; g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#7c2d12'; g.lineWidth = Math.max(3, H * 0.008);
+  const rh = H / 9, bw = rh * 2.2;
+  for (let r = 0; r <= 9; r++) {
+    g.beginPath(); g.moveTo(0, r * rh); g.lineTo(W, r * rh); g.stroke();
+    for (let x = (r % 2) * bw / 2; x < W; x += bw) { g.beginPath(); g.moveTo(x, r * rh); g.lineTo(x, (r + 1) * rh); g.stroke(); }
+  }
+  // الفتحة على شكل الوضعية
+  g.globalCompositeOperation = 'destination-out';
+  drawFigure(g, pose.fig, W / 2, H * 0.5, H * 0.86, '#000', H * 0.1);
+  g.globalCompositeOperation = 'source-over';
+}
+function drawWall(now) {
+  const w = S.wall;
+  if (!w) return;
+  if (S.paused) return void drawWallAt(w, w.lastT || 0, 1);
+  const t = Math.min(1, (now - w.t0) / w.dur);
+  w.lastT = t;
+  const fade = w.hitAt ? Math.max(0, 1 - (now - w.hitAt) / 500) : 1;
+  drawWallAt(w, t, fade);
+}
+function drawWallAt(w, t, fade) {
+  const k = 0.2 + 0.8 * t * t;
+  ctx.save();
+  ctx.globalAlpha = (0.45 + 0.4 * t) * fade;
+  ctx.translate(W / 2, H / 2); ctx.scale(k, k); ctx.translate(-W / 2, -H / 2);
+  ctx.drawImage(wallCv, 0, 0);
+  ctx.lineWidth = H * 0.012; ctx.strokeStyle = '#fde047';
+  ctx.strokeRect(0, 0, W, H);
+  ctx.restore();
+}
+async function wallRound(tok) {
+  const pose = pickPose();
+  buildWall(pose);
+  const step = SPEED[S.settings.speed] || 1000;
+  msg(`🧱 جاي الجدار! <small>${pose.name}</small>`); sfx.pass();
+  S.wall = { pose, t0: performance.now(), dur: 1300 + step * 3 };
+  await pausableSleep(tok, 1300);
+  if (tok !== gameToken) return;
+  if (!await countdown(tok, step)) return;
+  // وصل الجدار
+  const fl = $('#flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+  const deltas = [], texts = [];
+  S.players.forEach((p, i) => {
+    if (!S.live[i]) { deltas.push(0); texts.push('👀 ما بيّنت'); return; }
+    const ok = heldRecently(i, pose);
+    deltas.push(ok ? 100 : 0); texts.push(ok ? '✓ عبرت! 100' : '💥 0');
+  });
+  S.wall.hitAt = performance.now();
+  msg('');
+  if (deltas.some(d => d > 0)) sfx.correct(); else sfx.buzzer();
+  finishRound(deltas, texts);
+  await pausableSleep(tok, 2000);
+  S.wall = null;
+}
+
+// ---------- 🙋 سوّي مثلي ----------
+function drawSign() {
+  const sg = S.sign;
+  if (!sg) return;
+  const s = H * 0.34, x = W - s - W * 0.03, y = H * 0.14;
+  ctx.save();
+  roundRect(ctx, x, y, s, s, s * 0.12);
+  ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill();
+  ctx.lineWidth = H * 0.008; ctx.strokeStyle = '#ec4899'; ctx.stroke();
+  drawFigure(ctx, sg.pose.fig, x + s / 2, y + s / 2, s * 0.82, '#db2777', s * 0.07);
+  ctx.restore();
+}
+function simonTrack() {
+  const sm = S.simon;
+  if (!sm) return;
+  S.players.forEach((p, i) => {
+    if (sm.done[i]) return;
+    const b = S.live[i];
+    sm.streak[i] = b && sm.pose.test(b) ? sm.streak[i] + 1 : 0;
+    if (sm.streak[i] >= 2) {
+      sm.done[i] = true; sm.order.push(i);
+      floaterOver(i, ['🥇', '🥈', '🥉', '4️⃣'][sm.order.length - 1], 1400);
+      sfx.correct();
+    }
+  });
+}
+async function simonRound(tok) {
+  const pose = pickPose();
+  if (!await countdown(tok, 650)) return;
+  const limit = { slow: 6000, normal: 4500, fast: 3200 }[S.settings.speed] || 4500;
+  S.sign = { pose };
+  msg(`سوّوا: ${pose.name}`); sfx.pass();
+  S.simon = { pose, done: S.players.map(() => false), order: [], streak: S.players.map(() => 0) };
+  S.phase = 'play';
+  const end = performance.now() + limit;
+  while (tok === gameToken && performance.now() < end && !S.simon.done.every(Boolean)) {
+    if (S.paused) { await waitPause(tok); continue; }
+    await sleep(100);
+  }
+  if (tok !== gameToken) return;
+  S.phase = 'count';
+  const PTS = [100, 70, 50, 30];
+  const deltas = S.players.map((p, i) => (S.simon.done[i] ? PTS[S.simon.order.indexOf(i)] : 0));
+  const texts = deltas.map((d, i) => (S.simon.done[i] ? '+' + d : S.live[i] ? '⌛ 0' : '👀 ما بيّنت'));
+  if (!S.simon.done.some(Boolean)) sfx.buzzer();
+  msg('');
+  finishRound(deltas, texts);
+  S.simon = null;
+  await pausableSleep(tok, 1800);
+  S.sign = null;
+}
+
+// ---------- 🥶 تجمّد ----------
+const FREEZE_PTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+function freezeTrack() {
+  const fz = S.freeze;
+  if (!fz) return;
+  S.players.forEach((p, i) => {
+    const b = S.live[i];
+    if (!b) return;
+    const { sh } = frame(b);
+    const now = FREEZE_PTS.map(k => J(b, k));
+    if (!fz.base[i]) { fz.base[i] = now; return; }
+    const ds = now.map((q, j) => (q.v > 0.5 && fz.base[i][j].v > 0.5 ? dist(q, fz.base[i][j]) / sh : null)).filter(d => d != null).sort((a, c) => a - c);
+    if (ds.length < 4) return;
+    const med = ds[Math.floor(ds.length / 2)];
+    fz.moved[i] = Math.max(fz.moved[i], med);
+  });
+}
+async function freezeRound(tok) {
+  msg('ارقصوا! 💃🕺<small>ولما توگف الأغنية… تجمّدوا!</small>');
+  dance.start();
+  const base = { slow: 7000, normal: 5500, fast: 4000 }[S.settings.speed] || 5500;
+  await pausableSleep(tok, base * (0.55 + Math.random() * 0.8));
+  if (tok !== gameToken) { dance.stop(); return; }
+  dance.stop(true);
+  msg('🥶 تجمّدوا!');
+  sfx.buzzer();
+  await sleep(700);                       // نعطيهم لحظة يوگفون
+  if (tok !== gameToken) return;
+  S.freeze = { base: [], moved: S.players.map(() => 0) };
+  S.phase = 'play';
+  await pausableSleep(tok, 2400);
+  if (tok !== gameToken) return;
+  S.phase = 'count';
+  const LIMIT = 0.2;
+  const deltas = [], texts = [];
+  S.players.forEach((p, i) => {
+    if (!S.freeze.base[i]) { deltas.push(0); texts.push('👀 ما بيّنت'); return; }
+    const still = S.freeze.moved[i] < LIMIT;
+    deltas.push(still ? 100 : 0); texts.push(still ? '❄️ 100' : 'تحرّكت! 😅');
+  });
+  S.freeze = null;
+  msg('');
+  if (deltas.some(d => d > 0)) sfx.correct(); else sfx.skip();
+  finishRound(deltas, texts);
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🎈 فقّع البالونات ----------
+const BAL_COLORS = ['#ef4444', '#3b82f6', '#22c55e', '#a855f7', '#f97316', '#ec4899', '#06b6d4'];
+function drawBalloons(now) {
+  const bl = S.bal;
+  const dt = bl ? Math.min(80, now - (bl.last || now)) : 0;
+  if (bl) bl.last = now;
+  const run = bl && S.phase === 'play' && !S.paused;
+  if (run && now >= bl.next) {
+    const d = (S.round - 1) / Math.max(1, S.settings.rounds - 1);
+    bl.next = now + (760 - d * 320) * (0.7 + Math.random() * 0.6) / Math.max(1, S.players.length * 0.7);
+    const r = Math.random();
+    S.balloons.push({
+      x: 0.07 + Math.random() * 0.86, y: 1.12, vy: 0.17 + Math.random() * 0.12 + d * 0.08, r: 0.055 + Math.random() * 0.02,
+      type: r < 0.08 ? 'gold' : r < 0.21 ? 'bomb' : 'n', color: BAL_COLORS[Math.floor(Math.random() * BAL_COLORS.length)], wob: Math.random() * 6,
+    });
+  }
+  S.balloons.forEach(b => {
+    if (run) b.y -= b.vy * dt / 1000;
+    const x = (b.x + Math.sin(now / 600 + b.wob) * 0.008) * W, y = b.y * H, R = b.r * H;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y + R); ctx.quadraticCurveTo(x + R * 0.3, y + R * 1.6, x, y + R * 2.3); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y, R * 0.86, R, 0, 0, Math.PI * 2);
+    ctx.fillStyle = b.type === 'gold' ? '#facc15' : b.type === 'bomb' ? '#111827' : b.color;
+    ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = b.type === 'bomb' ? '#ef4444' : 'rgba(255,255,255,.55)'; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x - R * 0.3, y - R * 0.35, R * 0.18, R * 0.28, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.fill();
+    if (b.type !== 'n') {
+      ctx.font = `${R * 0.95}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(b.type === 'bomb' ? '💣' : '⭐', x, y + R * 0.05);
+    }
+    ctx.restore();
+  });
+  S.balloons = S.balloons.filter(b => b.y > -0.2);
+  // فرقعة
+  S.pops = S.pops.filter(p => now - p.t0 < 380);
+  S.pops.forEach(p => {
+    const t = (now - p.t0) / 380;
+    ctx.save(); ctx.globalAlpha = 1 - t; ctx.strokeStyle = p.color; ctx.lineWidth = H * 0.01;
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2, r1 = p.r * H * (0.6 + t), r2 = p.r * H * (0.9 + t * 1.4);
+      ctx.beginPath(); ctx.moveTo(p.x * W + Math.cos(a) * r1, p.y * H + Math.sin(a) * r1); ctx.lineTo(p.x * W + Math.cos(a) * r2, p.y * H + Math.sin(a) * r2); ctx.stroke();
+    }
+    ctx.restore();
+  });
+  // دوائر على الإيدين حتى اللاعب يعرف وين إيده
+  if (S.phase === 'play' && bl) {
+    S.live.forEach((b, i) => {
+      if (!b) return;
+      [15, 16].forEach(k => {
+        const p = b.pts[k];
+        if (p.v < 0.3) return;
+        ctx.save(); ctx.beginPath(); ctx.arc(p.x * W, p.y * H, H * 0.03, 0, Math.PI * 2);
+        ctx.lineWidth = H * 0.008; ctx.strokeStyle = '#fff'; ctx.fillStyle = COLORS[i]; ctx.fill(); ctx.stroke(); ctx.restore();
+      });
+    });
+  }
+}
+function balloonHits() {
+  const bl = S.bal;
+  if (!bl) return;
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length) return;
+    const hands = [15, 16, 17, 18, 19, 20].map(k => b.pts[k]).filter(p => p && p.v > 0.3);
+    S.balloons = S.balloons.filter(bal => {
+      const hit = hands.some(h => Math.hypot((h.x - bal.x) * W, (h.y - bal.y) * H) < bal.r * H * 1.25);
+      if (!hit) return true;
+      const pts = bal.type === 'gold' ? 30 : bal.type === 'bomb' ? -20 : 10;
+      bl.gain[i] += pts;
+      S.players[i].score = Math.max(0, S.players[i].score + pts);
+      S.pops.push({ x: bal.x, y: bal.y, r: bal.r, color: bal.type === 'bomb' ? '#ef4444' : bal.type === 'gold' ? '#facc15' : bal.color, t0: performance.now() });
+      floater((pts > 0 ? '+' : '') + pts, bal.x, bal.y, bal.type === 'bomb' ? '#111827' : COLORS[i], 900, 0.05);
+      if (bal.type === 'bomb') sfx.buzzer(); else if (bal.type === 'gold') sfx.bonus(); else sfx.click();
+      updateHud();
+      return false;
+    });
+  });
+}
+async function balloonRound(tok) {
+  msg('فقّعوا البالونات بإيديكم! 🎈<small>⭐ الذهبي +30 — 💣 القنبلة −20 لا تلمسوها!</small>');
+  await pausableSleep(tok, 1800);
+  msg('');
+  if (tok !== gameToken) return;
+  if (!await countdown(tok, 600)) return;
+  S.balloons = []; S.pops = [];
+  const dur = 15000;
+  S.bal = { gain: S.players.map(() => 0), next: 0, last: performance.now() };
+  S.phase = 'play';
+  let end = performance.now() + dur;
+  while (tok === gameToken && performance.now() < end) {
+    if (S.paused) { const p0 = performance.now(); await waitPause(tok); end += performance.now() - p0; S.bal.last = performance.now(); continue; }
+    $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds} — ⏱ ${Math.ceil((end - performance.now()) / 1000)}`;
+    await sleep(200);
+  }
+  if (tok !== gameToken) return;
+  S.phase = 'count';
+  S.balloons = [];
+  const deltas = S.bal.gain.slice();
+  S.bal = null;
+  sfx.bonus();
+  S.players.forEach((p, i) => { p.last = deltas[i]; });
+  deltas.forEach((d, i) => floaterOver(i, `🎈 ${d >= 0 ? '+' : ''}${d}`, 2200));
+  updateHud(deltas);
+  $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds}`;
+  await pausableSleep(tok, 1800);
+}
+
+const MODES = {
+  dodge: { round: dodgeRound },
+  balloons: { round: balloonRound, onPose: balloonHits, draw: drawBalloons, detectMs: 55 },
+  wall: { round: wallRound, draw: drawWall },
+  freeze: { round: freezeRound, onPose: freezeTrack, detectMs: 90 },
+  simon: { round: simonRound, onPose: simonTrack, draw: drawSign, detectMs: 80 },
+};

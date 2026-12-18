@@ -3,24 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-  <title>تفاداها — لعبة حركة بالكاميرا</title>
+  <title>ألعاب الحركة — بكاميرا الموبايل</title>
   <meta name="theme-color" content="#0b1020">
-  <link rel="stylesheet" href="css/fonts.css?v=202612180913">
-  <link rel="stylesheet" href="css/style.css?v=202612180913">
-  <link rel="stylesheet" href="css/dodge.css?v=202612180913">
+  <link rel="stylesheet" href="css/fonts.css?v=202612181131">
+  <link rel="stylesheet" href="css/style.css?v=202612181131">
+  <link rel="stylesheet" href="css/dodge.css?v=202612181131">
 </head>
 <body class="tv dodge">
   <div class="glow"></div>
   <button class="mute-btn" id="btn-mute" title="الصوت">🔊</button>
 
-  <!-- البداية -->
+  <!-- البداية: نختار اللعبة -->
   <section id="d-title" class="screen active">
     <div class="center-col">
-      <h1 class="logo dodge-logo">تفاداها <span class="x">✖</span></h1>
-      <span class="chip gold">لعبة حركة بكاميرا الموبايل 🏃‍♂️</span>
-      <div class="btn-row">
-        <button class="btn primary big" id="btn-start">ابدأ اللعبة</button>
-      </div>
+      <h1 class="logo dodge-logo">ألعاب الحركة <span class="x">🏃</span></h1>
+      <span class="chip gold">بكاميرا الموبايل — اختاروا اللعبة 👇</span>
+      <div class="cat-grid d-modes" id="d-modes"></div>
       <div class="btn-row small">
         <button class="btn ghost" data-go="d-howto">طريقة اللعب</button>
         <a class="btn ghost" href="index.html">← شوتايم</a>
@@ -36,12 +34,13 @@
       <h2>طريقة اللعب</h2>
       <ol class="howto">
         <li>افتحوا الصفحة <b>بالموبايل</b> وسندوه <b>بالعرض</b> گدامكم (على بعد 2–3 متر)، وسوّوا <b>مشاركة الشاشة</b> للتلفزيون (Smart View).</li>
-        <li>كل لاعب يوگف <b>بصفحته</b>: الأول عاليسار، والثاني عاليمين… لازم الكاميرا تشوف جسمكم كله.</li>
-        <li>يبدي عد تنازلي <b>3، 2، 1</b> وتطلع مربعات عليها <b>✖</b> على الشاشة.</li>
-        <li>قبل ما يخلص العد <b>بعّدوا أجسامكم عن الـ✖</b>: اقعدوا، انبطحوا، اقفزوا، ميلوا… 🤸</li>
-        <li>بالصفر تنلقط <b>صورة 📸</b>: اللي ما لمس ولا ✖ ياخذ <b>100 نقطة</b>، وكل ✖ يلمسه تنقص منه.</li>
-        <li>الجولات تصعب شوية شوية، واللي يجمع <b>نقاط أكثر</b> بالآخر يفوز ويلبس التاج 👑</li>
-        <li>بدون ما تمشون للموبايل: <b>ارفعوا إيديكم الثنتين فوق راسكم</b> حتى تبدون اللعبة أو الجولة الجاية.</li>
+        <li>كل لاعب يوگف <b>بصفحته</b>: الأول عاليسار، والثاني عاليمين… ولازم الكاميرا تشوف جسمكم كله.</li>
+        <li>بدون ما تمشون للموبايل: <b>ارفعوا إيديكم الثنتين فوق راسكم</b> حتى تبدون اللعبة أو تعيدونها.</li>
+        <li><b>تفاداها ✖:</b> بالصفر تنلقط صورة، بعّدوا أجسامكم عن مربعات الـ✖.</li>
+        <li><b>فقّع البالونات 🎈:</b> فقّعوا البالونات بإيديكم. الذهبي +30، و<b>القنبلة 💣 −20</b> لا تلمسوها!</li>
+        <li><b>الجدار 🧱:</b> جدار جاي عليكم بيه فتحة على شكل وضعية، سوّوا نفس الشكل قبل ما يوصل.</li>
+        <li><b>تجمّد 🥶:</b> ارقصوا ويا الأغنية، ولما توگف <b>تجمّدوا</b>! اللي يتحرك ما ياخذ نقاط.</li>
+        <li><b>سوّي مثلي 🙋:</b> تطلع حركة، و<b>أسرع واحد</b> يسويها ياخذ نقاط أكثر.</li>
       </ol>
       <button class="btn primary" data-go="d-title">رجوع</button>
     </div>
@@ -50,7 +49,8 @@
   <!-- الإعدادات -->
   <section id="d-setup" class="screen">
     <div class="panel">
-      <h2>منو يلعب؟</h2>
+      <h2 id="d-setup-title">منو يلعب؟</h2>
+      <p class="muted small center" id="d-mode-rule"></p>
       <div class="setting"><span>عدد اللاعبين</span><div class="seg" id="seg-players"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
       <div id="d-names" class="d-names"></div>
       <div class="settings">
@@ -95,7 +95,7 @@
   <div class="toast" id="toast"></div>
   <video id="cam" playsinline muted autoplay></video>
 
-  <script src="js/common.js?v=202612180913"></script>
-  <script type="module" src="js/dodge.js?v=202612180913"></script>
+  <script src="js/common.js?v=202612181131"></script>
+  <script type="module" src="js/dodge.js?v=202612181131"></script>
 </body>
 </html>

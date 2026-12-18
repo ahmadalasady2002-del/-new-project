@@ -59,3 +59,9 @@ body.dodge { background: radial-gradient(ellipse at 50% 0%, #1b1640 0%, #0b1020 
 .dodge .overlay-card .btn-row { margin-top: calc(var(--u) * 1); }
 .dodge .d-names .team-input { margin: 0; }
 
+
+/* قائمة الألعاب */
+.d-modes { width: min(94vw, calc(var(--u) * 120)); grid-template-columns: repeat(5, 1fr); }
+.d-mode { cursor: pointer; }
+.d-mode .ct { font-size: calc(var(--u) * 1.25); line-height: 1.45; }
+@media (orientation: portrait) { .d-modes { grid-template-columns: repeat(2, 1fr); } }
