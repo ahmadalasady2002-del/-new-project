@@ -140,10 +140,13 @@
   // نحفظ كل ملفات اللعبة والصور بالجهاز. onProgress(done, total)
   async function prepareOffline(onProgress) {
     if (!window.caches) throw new Error('no-cache');
-    const urls = new Set(['./', 'index.html', 'remote.html', 'feud.html', 'feud-remote.html', 'sw.js', 'credits.html']);
+    const urls = new Set(['./', 'index.html', 'remote.html', 'feud.html', 'feud-remote.html', 'dodge.html', 'sw.js', 'credits.html',
+      'vendor/mediapipe/vision_bundle.mjs', 'vendor/mediapipe/pose_landmarker_lite.task',
+      'vendor/mediapipe/wasm/vision_wasm_internal.js', 'vendor/mediapipe/wasm/vision_wasm_internal.wasm',
+      'vendor/mediapipe/wasm/vision_wasm_nosimd_internal.js', 'vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm']);
     document.querySelectorAll('script[src], link[rel="stylesheet"]').forEach(el => urls.add(el.getAttribute('src') || el.getAttribute('href')));
     // ملفات باقي الصفحات (الحكم، وخمّنها)
-    for (const page of ['index.html', 'remote.html', 'feud.html', 'feud-remote.html']) {
+    for (const page of ['index.html', 'remote.html', 'feud.html', 'feud-remote.html', 'dodge.html']) {
       try {
         const html = await (await fetch(page, { cache: 'no-store' })).text();
         (html.match(/(?:src|href)="([^"#]+)"/g) || []).forEach(m => {

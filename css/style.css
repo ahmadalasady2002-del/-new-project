@@ -495,3 +495,8 @@ body[data-phase="speedReady"] .r-card { border-color: #f59e0b; box-shadow: 0 0 2
 #team-inputs.two-col { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(var(--u) * 1.2); }
 #team-inputs.two-col .team-input { margin: calc(var(--u) * .6) 0; }
 #team-inputs.two-col .team-input input { font-size: calc(var(--u) * 2); min-width: 0; }
+
+/* رابط اللعبة بشاشات البداية الثانية */
+.dodge-promo { display: inline-block; margin-top: calc(var(--u) * .8); padding: .45em 1.3em; border-radius: 999px; text-decoration: none;
+  color: #fff; background: linear-gradient(135deg, #f472b6, #a855f7); font-weight: 800; font-size: calc(var(--u) * 1.7); box-shadow: 0 0 24px #ec489955; }
+.dodge-promo b { font-family: 'Lalezar', 'Cairo', sans-serif; font-weight: 400; font-size: 1.2em; }

@@ -1,0 +1,61 @@
+/* «تفاداها»: لعبة الحركة بالكاميرا */
+body.dodge { background: radial-gradient(ellipse at 50% 0%, #1b1640 0%, #0b1020 65%); }
+.dodge-logo { color: #f9a8d4; text-shadow: 0 0 22px #ec489999, 0 0 60px #7c3aed66; }
+.dodge-logo .x { color: #facc15; font-size: .8em; }
+.dodge .seg button.on { background: #ec4899; color: #fff; }
+.dodge .btn.primary { background: linear-gradient(135deg, #f472b6, #ec4899); border-color: #f9a8d4; color: #fff; }
+#cam { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; left: -10px; top: -10px; }
+
+.d-names { display: grid; gap: calc(var(--u) * 1); margin-top: calc(var(--u) * 1.4); }
+.d-chip { color: var(--pc); border-color: var(--pc); min-width: 9em; justify-content: center; }
+
+/* شاشة اللعب: الكاميرا تملي الشاشة */
+#d-game { padding: 0; background: #000; overflow: hidden; }
+#d-game > * { margin: 0; }
+.d-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.d-stage > canvas, .d-shot { position: absolute; }
+#view { display: block; }
+
+.d-shot { display: flex; opacity: 0; transform: scale(.6) rotate(-4deg); transition: opacity .25s, transform .35s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+.d-shot.show { opacity: 1; transform: scale(.84) rotate(-1.5deg); }
+.d-shot canvas { width: 100%; height: 100%; border: calc(var(--u) * 1) solid #fff; border-radius: 6px; box-shadow: 0 20px 60px #000c; background: #000; box-sizing: border-box; }
+
+.d-count { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-family: 'Lalezar', 'Cairo', sans-serif; font-size: calc(var(--u) * 22); line-height: 1;
+  color: #fff; -webkit-text-stroke: calc(var(--u) * .5) #1d4ed8; text-shadow: 0 8px 0 #1e3a8a, 0 0 40px #0008; pointer-events: none; }
+.d-count.pop { animation: dpop .9s ease-out; }
+@keyframes dpop { 0% { transform: translate(-50%, -50%) scale(.3); opacity: 0; } 25% { transform: translate(-50%, -50%) scale(1.15); opacity: 1; } 100% { transform: translate(-50%, -50%) scale(.95); opacity: .85; } }
+
+.d-msg { position: absolute; left: 50%; bottom: 12%; transform: translateX(-50%); display: none; flex-direction: column; align-items: center; gap: .2em; text-align: center;
+  background: #0b1020d9; border: 2px solid #f9a8d4; border-radius: 22px; padding: .5em 1.4em; font-weight: 800; font-size: calc(var(--u) * 3.2); max-width: 90%; }
+.d-msg.show { display: flex; animation: fade .3s; }
+.d-msg small { font-size: .55em; font-weight: 700; color: #fde68a; }
+
+.d-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.d-flash.go { animation: dflash .45s ease-out; }
+@keyframes dflash { 0% { opacity: .95; } 100% { opacity: 0; } }
+
+/* النقاط بالأعلى */
+.d-hud { position: absolute; top: calc(var(--u) * 1); left: 50%; transform: translateX(-50%); display: flex; gap: calc(var(--u) * 1); direction: ltr; z-index: 3; }
+.d-pl { position: relative; display: flex; align-items: center; gap: .45em; background: var(--pc); color: #fff; border: 3px solid #fff; border-radius: 999px;
+  padding: .1em .9em; font-weight: 800; font-size: calc(var(--u) * 2.1); box-shadow: 0 4px 14px #0007; direction: rtl; }
+.d-pl .nm { font-size: .78em; max-width: 7em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-pl .sc { font-size: 1.3em; min-width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }
+.d-pl .dl { direction: ltr; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); color: #fde047; font-size: .9em; opacity: 0; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+.d-pl .dl.pop { animation: dlpop 2.2s ease-out; }
+@keyframes dlpop { 0% { opacity: 0; transform: translate(-50%, -30%); } 15% { opacity: 1; transform: translate(-50%, 10%); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, 40%); } }
+
+.d-round { position: absolute; top: calc(var(--u) * 1.2); right: calc(var(--u) * 1.4); z-index: 3; background: #0b1020cc; font-size: calc(var(--u) * 1.6); }
+.d-ctrl { position: absolute; bottom: calc(var(--u) * 1); left: calc(var(--u) * 1); display: flex; gap: calc(var(--u) * .6); z-index: 4; direction: ltr; }
+.d-ctrl .btn { font-size: calc(var(--u) * 1.5); padding: .35em 1em; background: #0b1020b3; }
+#btn-go { background: #ec4899; color: #fff; border-color: #fff; font-size: calc(var(--u) * 2); }
+
+/* النهاية: نخلي الكاميرا مبينة حتى يبين التاج */
+.dodge .overlay { background: transparent; backdrop-filter: none; align-items: flex-end; padding-bottom: calc(var(--u) * 6); }
+.dodge .overlay-card { background: #0b1020e6; border-color: #f9a8d4; }
+.dodge .overlay-card { padding: calc(var(--u) * 1.6) calc(var(--u) * 3); gap: calc(var(--u) * .8); max-width: 70vw; }
+.dodge .overlay-card h2 { font-size: calc(var(--u) * 3.2); }
+.dodge .overlay-card .chip { font-size: calc(var(--u) * 1.8); }
+.dodge .overlay-card p { font-size: calc(var(--u) * 1.5); }
+.dodge .overlay-card .btn-row { margin-top: calc(var(--u) * 1); }
+.dodge .d-names .team-input { margin: 0; }
+
