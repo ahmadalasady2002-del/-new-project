@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>سهرة الموبايلات — يد التحكم</title>
+  <meta name="theme-color" content="#071a1c">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/fonts.css?v=202612181201">
+  <link rel="stylesheet" href="css/style.css?v=202612181201">
+  <link rel="stylesheet" href="css/play.css?v=202612181201">
+</head>
+<body class="remote play">
+  <header class="pl-head">
+    <span class="pl-me" id="pl-me"></span>
+    <span class="pill" id="pl-status">جاري الاتصال…</span>
+  </header>
+
+  <!-- الدخول: الاسم والصورة -->
+  <main class="pl-main" id="pl-join">
+    <h1>سهرة الموبايلات 🎮</h1>
+    <label class="muted" for="pl-name">اسمك</label>
+    <input id="pl-name" class="pl-input" maxlength="12" placeholder="اكتب اسمك" autocomplete="off">
+    <span class="muted">اختار صورتك</span>
+    <div class="pl-avs" id="pl-avs"></div>
+    <button class="pl-btn go" id="pl-enter">ادخل 🚀</button>
+    <p class="muted small" id="pl-room"></p>
+  </main>
+
+  <!-- كل شي ثاني يرسمه play.js حسب شاشة التلفزيون -->
+  <main class="pl-main hidden" id="pl-view"></main>
+
+  <script src="vendor/peerjs.min.js?v=202612181201"></script>
+  <script src="js/common.js?v=202612181201"></script>
+  <script src="js/party-net.js?v=202612181201"></script>
+  <script src="js/play.js?v=202612181201"></script>
+</body>
+</html>

@@ -500,3 +500,4 @@ body[data-phase="speedReady"] .r-card { border-color: #f59e0b; box-shadow: 0 0 2
 .dodge-promo { display: inline-block; margin-top: calc(var(--u) * .8); padding: .45em 1.3em; border-radius: 999px; text-decoration: none;
   color: #fff; background: linear-gradient(135deg, #f472b6, #a855f7); font-weight: 800; font-size: calc(var(--u) * 1.7); box-shadow: 0 0 24px #ec489955; }
 .dodge-promo b { font-family: 'Lalezar', 'Cairo', sans-serif; font-weight: 400; font-size: 1.2em; }
+.party-promo { background: linear-gradient(135deg, #2dd4bf, #0ea5e9); color: #042f2e; box-shadow: 0 0 24px #2dd4bf55; }

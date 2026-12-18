@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>سهرة الموبايلات — ألعاب على التلفزيون</title>
+  <meta name="theme-color" content="#071a1c">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/fonts.css?v=202612181201">
+  <link rel="stylesheet" href="css/style.css?v=202612181201">
+  <link rel="stylesheet" href="css/party.css?v=202612181201">
+</head>
+<body class="tv party">
+  <div class="glow"></div>
+  <button class="mute-btn" id="btn-mute" title="الصوت">🔊</button>
+
+  <!-- الصالة: QR + اللاعبين + اختيار اللعبة -->
+  <section id="p-lobby" class="screen active">
+    <div class="p-lobby">
+      <div class="p-join">
+        <h1 class="logo party-logo">سهرة الموبايلات 🎮</h1>
+        <div id="qr" class="qr"></div>
+        <p class="p-code">الرمز: <b id="room-code">…</b></p>
+        <p class="muted small" id="join-status">جاري تجهيز الاتصال…</p>
+        <p class="muted small">صوّروا الـQR بموبايلاتكم — كل موبايل يصير يد تحكم</p>
+      </div>
+      <div class="p-side">
+        <h2>اللاعبين <span class="muted small" id="p-count"></span></h2>
+        <div class="p-players" id="p-players"><p class="muted">محد دخل بعد… 👀</p></div>
+        <h2>اختاروا اللعبة</h2>
+        <div class="p-games" id="p-games"></div>
+        <p class="muted small" id="p-rule"></p>
+        <div class="btn-row">
+          <a class="btn ghost" href="index.html">← رجوع للألعاب</a>
+          <button class="btn primary big" id="btn-play">ابدأ ▶</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- اللعب -->
+  <section id="p-game" class="screen">
+    <header class="p-hud">
+      <span class="chip" id="p-title"></span>
+      <span class="chip gold" id="p-info"></span>
+      <button class="btn ghost p-stop" id="btn-stop">✕ إنهاء</button>
+    </header>
+    <div class="p-stage" id="p-stage"></div>
+    <div class="p-count" id="p-countdown"></div>
+    <div id="overlay" class="overlay">
+      <div class="overlay-card">
+        <h2 id="ov-title"></h2>
+        <div class="p-podium" id="ov-podium"></div>
+        <p class="muted small" id="ov-note"></p>
+        <div class="btn-row" id="ov-actions"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="vendor/peerjs.min.js?v=202612181201"></script>
+  <script src="vendor/qrcode.js?v=202612181201"></script>
+  <script src="js/data/countries.js?v=202612181201"></script>
+  <script src="js/data/logos.js?v=202612181201"></script>
+  <script src="js/data/content.js?v=202612181201"></script>
+  <script src="js/data/wiki-images.js?v=202612181201"></script>
+  <script src="js/data/party-words.js?v=202612181201"></script>
+  <script src="js/common.js?v=202612181201"></script>
+  <script src="js/images.js?v=202612181201"></script>
+  <script src="js/party-net.js?v=202612181201"></script>
+  <script src="js/party-games.js?v=202612181201"></script>
+  <script src="js/party.js?v=202612181201"></script>
+</body>
+</html>
