@@ -21,7 +21,7 @@ const S = {
   live: [],                        // أجسام الكاميرا الحالية (مرتبة حسب اللاعب)
   handsSince: 0, winner: -1, confetti: [],
   floaters: [], balloons: [], pops: [], wall: null, sign: null,
-  hist: [], bal: null, simon: null, freeze: null,
+  hist: [], bal: null, simon: null, freeze: null, m: null, curMode: null,
 };
 window.__DODGE = S;
 try { Object.assign(S.settings, JSON.parse(localStorage.getItem('st-dodge') || '{}').settings || {}); } catch (e) { /* ignore */ }
@@ -33,17 +33,27 @@ const nameOf = i => (S.names[i] || '').trim() || 'اللاعب ' + (i + 1);
 function show(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { sfx.click(); show(b.dataset.go); }));
 const MODE_INFO = {
+  mix: { icon: '🎲', name: 'خلطة عشوائية', rule: 'كل جولة لعبة حركة عشوائية من كل الألعاب — ما تعرفون شنو الجاية!' },
   dodge: { icon: '✖', name: 'تفاداها', rule: 'بالصفر تنلقط صورة — بعّدوا أجسامكم عن مربعات الـ✖' },
   balloons: { icon: '🎈', name: 'فقّع البالونات', rule: 'فقّعوا البالونات بإيديكم — الذهبي +30 والقنبلة 💣 −20' },
   wall: { icon: '🧱', name: 'الجدار', rule: 'سوّوا نفس الشكل اللي بالجدار قبل ما يوصلكم' },
   freeze: { icon: '🥶', name: 'تجمّد', rule: 'ارقصوا، ولما توگف الأغنية تجمّدوا! اللي يتحرك يخسر' },
   simon: { icon: '🙋', name: 'سوّي مثلي', rule: 'تطلع حركة، وأسرع واحد يسويها ياخذ نقاط أكثر' },
+  fruit: { icon: '🍉', name: 'قطّع الفواكه', rule: 'قطّعوا الفواكه بضربة إيد سريعة — 💣 القنبلة −20' },
+  boxing: { icon: '🥊', name: 'الملاكمة', rule: 'اضربوا الأهداف اللي بلونكم قبل ما تختفي' },
+  keeper: { icon: '🧤', name: 'الصدّاد', rule: 'كرات جاية عليكم، صدّوها بإيديكم أو رجليكم' },
+  laser: { icon: '🔴', name: 'الليزر', rule: 'اقفزوا، انحنوا، أو ابتعدوا قبل ما ينطلق الليزر' },
+  exercise: { icon: '💪', name: 'تحدي التمارين', rule: 'منو يسوي أكثر قرفصاء أو قفز خلال 20 ثانية' },
+  run: { icon: '🏃', name: 'اركض بمكانك', rule: 'ارفعوا ركبكم بسرعة وشخصيتكم تركض للنهاية' },
+  keepup: { icon: '🎈', name: 'خلّيها بالهوا', rule: 'ضربوا بالونكم لفوگ ولا تخلوه يوگع' },
+  airdraw: { icon: '✍️', name: 'ارسم بالهوا', rule: 'ارسموا الشكل بإصبعكم بالهوا، والأدق يفوز' },
 };
 (function renderModes() {
   const grid = $('#d-modes');
   Object.entries(MODE_INFO).forEach(([id, m]) => {
     const b = document.createElement('button');
-    b.className = 'cat-tile d-mode';
+    b.className = 'cat-tile d-mode' + (id === 'mix' ? ' mix' : '');
+    b.dataset.mode = id;
     b.innerHTML = '<span class="ic"></span><span class="nm"></span><span class="ct"></span>';
     b.querySelector('.ic').textContent = m.icon;
     b.querySelector('.nm').textContent = m.name;
@@ -290,6 +300,8 @@ function assign(bodies) {
   return out;
 }
 
+// اللعبة الحالية (بالخلطة تتغير كل جولة)
+const curMode = () => MODES[S.curMode] || MODES[S.settings.mode] || MODES.dodge;
 // ---------- الحلقة ----------
 let lastDetect = 0, raf = 0;
 function loop() {
@@ -297,7 +309,7 @@ function loop() {
   const tick = now => {
     raf = requestAnimationFrame(tick);
     if (!stream) return;
-    const mode = MODES[S.settings.mode] || MODES.dodge;
+    const mode = curMode();
     if (S.phase !== 'shot' && now - lastDetect > (S.phase === 'play' && mode.detectMs || 110)) {
       lastDetect = now;
       detect(res => {
@@ -322,7 +334,7 @@ function render(now) {
     const k = t >= 1 ? 1 : 1 - Math.pow(1 - t, 3) * (1 - 0.25 * Math.sin(t * Math.PI));
     drawBox(ctx, b, k);
   });
-  const mode = MODES[S.settings.mode] || MODES.dodge;
+  const mode = curMode();
   if (mode.draw) mode.draw(now);
   // أسامي اللاعبين فوق روسهم
   S.live.forEach((b, i) => {
@@ -374,7 +386,7 @@ function newGame() {
   S.players = [...Array(S.settings.players).keys()].map(i => ({ name: nameOf(i), score: 0, last: null }));
   S.round = 0; S.boxes = []; S.winner = -1; S.confetti = []; S.paused = false;
   S.floaters = []; S.balloons = []; S.pops = []; S.wall = null; S.sign = null; S.lastType = null;
-  S.bal = null; S.simon = null; S.freeze = null;
+  S.bal = null; S.simon = null; S.freeze = null; S.m = null; S.curMode = null;
   dance.stop();
   $('#overlay').classList.remove('show');
   $('#shot').classList.remove('show');
@@ -428,8 +440,17 @@ async function nextRound() {
   S.round++;
   $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds}`;
   setPhase('count');
-  const mode = MODES[S.settings.mode] || MODES.dodge;
-  await mode.round(tok);
+  if (S.settings.mode === 'mix') {
+    const keys = Object.keys(MODES).filter(k => k !== S.curMode);
+    S.curMode = keys[Math.floor(Math.random() * keys.length)];
+    const mi = MODE_INFO[S.curMode];
+    msg(`🎲 الجاية: ${mi.icon} ${mi.name}<small>${mi.rule}</small>`);
+    sfx.bonus();
+    await pausableSleep(tok, 2200);
+    msg('');
+    if (tok !== gameToken) return;
+  } else S.curMode = null;
+  await curMode().round(tok);
   if (tok !== gameToken) return;
   if (S.round >= S.settings.rounds) { endGame(); return; }
   S.phase = 'count';
@@ -632,7 +653,7 @@ function tint(mask, rgb) {
 // ---------- النهاية ----------
 function endGame() {
   dance.stop();
-  S.balloons = []; S.wall = null; S.sign = null;
+  S.balloons = []; S.wall = null; S.sign = null; S.m = null; S.pops = [];
   S.phase = 'end';
   setPhase('end');
   const ranked = S.players.map((p, i) => ({ ...p, i })).sort((a, b) => b.score - a.score);
@@ -642,7 +663,7 @@ function endGame() {
   const ov = $('#overlay');
   if (S.players.length === 1) {
     $('#ov-title').textContent = 'خلصت! 🎉';
-    $('#ov-winner').textContent = `${top.name}: ${top.score} من ${S.settings.rounds * 100}`;
+    $('#ov-winner').textContent = `${top.name}: ${top.score} نقطة`;
   } else {
     $('#ov-title').textContent = tie ? 'تعادل! 🤝' : `${top.name} فاز! 👑`;
     $('#ov-winner').textContent = ranked.map(p => `${p.name} ${p.score}`).join('  •  ');
@@ -686,7 +707,7 @@ $('#btn-pause').addEventListener('click', () => { sfx.click(); togglePause(); })
 function exitGame() {
   sfx.click();
   gameToken++;
-  S.phase = 'setup'; S.paused = false; S.boxes = []; S.balloons = []; S.wall = null; S.sign = null;
+  S.phase = 'setup'; S.paused = false; S.boxes = []; S.balloons = []; S.wall = null; S.sign = null; S.m = null;
   dance.stop();
   cancelAnimationFrame(raf);
   $('#overlay').classList.remove('show');
@@ -1113,10 +1134,661 @@ async function balloonRound(tok) {
   await pausableSleep(tok, 1800);
 }
 
+// ======================= الدفعة الثانية من ألعاب الحركة =======================
+const HANDS = [15, 16, 19, 20];
+const FEET = [27, 28, 31, 32];
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const diff = () => (S.round - 1) / Math.max(1, S.settings.rounds - 1);
+const pxDist = (ax, ay, bx, by) => Math.hypot((ax - bx) * W, (ay - by) * H);
+const ptsOf = (b, ks, t = 0.3) => ks.map(k => b.pts[k]).filter(p => p && p.v > t);
+// مسافة نقطة عن خط (بالبكسل)
+function segDist(px, py, ax, ay, bx, by) {
+  const X = px * W, Y = py * H, A = ax * W, B = ay * H, C = bx * W, D = by * H;
+  const dx = C - A, dy = D - B, L = dx * dx + dy * dy;
+  const t = L ? clamp(((X - A) * dx + (Y - B) * dy) / L, 0, 1) : 0;
+  return Math.hypot(X - (A + t * dx), Y - (B + t * dy));
+}
+// مقدمة كل لعبة: رسالة + عد تنازلي سريع
+async function intro(tok, html, ms = 1800) {
+  msg(html); sfx.pass();
+  await pausableSleep(tok, ms);
+  msg('');
+  if (tok !== gameToken) return false;
+  return countdown(tok, 600);
+}
+// نلعب لمدة معينة (والإيقاف ما ينحسب). until: يخلص قبل الوقت
+async function playFor(tok, dur, until) {
+  S.phase = 'play';
+  let end = performance.now() + dur;
+  while (tok === gameToken && performance.now() < end) {
+    if (S.paused) { const p0 = performance.now(); await waitPause(tok); end += performance.now() - p0; if (S.m) S.m.last = performance.now(); continue; }
+    if (until && until()) break;
+    $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds} — ⏱ ${Math.ceil((end - performance.now()) / 1000)}`;
+    await sleep(150);
+  }
+  $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds}`;
+  if (tok !== gameToken) return false;
+  S.phase = 'count';
+  return true;
+}
+// وقت الرسم بين فريمين (يوگف إذا اللعبة موقفة)
+function tickDt(now) {
+  const m = S.m;
+  if (!m) return 0;
+  const dt = Math.min(80, now - (m.last || now)) / 1000;
+  m.last = now;
+  return S.phase === 'play' && !S.paused ? dt : 0;
+}
+function handDots(icon) {
+  if (S.phase !== 'play') return;
+  S.live.forEach((b, i) => {
+    if (!b) return;
+    [15, 16].forEach(k => {
+      const p = b.pts[k];
+      if (p.v < 0.3) return;
+      ctx.save();
+      if (icon) { ctx.font = `${H * 0.07}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(icon, p.x * W, p.y * H); }
+      else { ctx.beginPath(); ctx.arc(p.x * W, p.y * H, H * 0.03, 0, Math.PI * 2); ctx.lineWidth = H * 0.008; ctx.strokeStyle = '#fff'; ctx.fillStyle = COLORS[i]; ctx.fill(); ctx.stroke(); }
+      ctx.restore();
+    });
+  });
+}
+function emoji(e, x, y, size, rot = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.font = `${size}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(e, 0, 0);
+  ctx.restore();
+}
+function addScore(i, pts, x, y, color) {
+  S.m.gain[i] += pts;
+  S.players[i].score = Math.max(0, S.players[i].score + pts);
+  if (x != null) floater((pts > 0 ? '+' : '') + pts, x, y, color || COLORS[i], 900, 0.05);
+  updateHud();
+}
+function endTimed(icon) {
+  const deltas = S.m.gain.slice();
+  S.players.forEach((p, i) => { p.last = deltas[i]; });
+  deltas.forEach((d, i) => floaterOver(i, `${icon} ${d >= 0 ? '+' : ''}${d}`, 2200));
+  updateHud(deltas);
+  sfx.bonus();
+}
+const newM = extra => (S.m = Object.assign({ gain: S.players.map(() => 0), last: performance.now() }, extra));
+
+// ---------- 🍉 قطّع الفواكه ----------
+const FRUITS = ['🍉', '🍎', '🍊', '🍌', '🍍', '🍇', '🥝', '🍑', '🍓', '🥭', '🍋'];
+function fruitDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'fruit') return;
+  const dt = tickDt(now);
+  if (dt && now >= m.next) {
+    const d = diff();
+    m.next = now + (900 - d * 350) * rnd(0.6, 1.3) / Math.max(1, S.players.length * 0.6);
+    const x = rnd(0.12, 0.88);
+    m.items.push({ x, y: 1.1, vx: (0.5 - x) * rnd(0.2, 0.45), vy: -rnd(1.05, 1.3), r: 0.065, rot: 0, spin: rnd(-3, 3),
+      bomb: Math.random() < 0.13 + d * 0.06, e: FRUITS[Math.floor(Math.random() * FRUITS.length)] });
+  }
+  const G = 1.1;
+  m.items.forEach(f => { f.vy += G * dt; f.x += f.vx * dt; f.y += f.vy * dt; f.rot += f.spin * dt; emoji(f.bomb ? '💣' : f.e, f.x * W, f.y * H, f.r * 2 * H, f.rot); });
+  m.items = m.items.filter(f => f.y < 1.25);
+  // الأنصاص المقطوعة
+  m.halves.forEach(h => {
+    h.vy += G * dt; h.x += h.vx * dt; h.y += h.vy * dt; h.rot += h.spin * dt;
+    ctx.save(); ctx.translate(h.x * W, h.y * H); ctx.rotate(h.rot);
+    const R = h.r * H;
+    ctx.beginPath(); ctx.rect(h.side < 0 ? -R * 1.2 : 0, -R * 1.2, R * 1.2, R * 2.4); ctx.clip();
+    ctx.font = `${R * 2}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(h.e, 0, 0);
+    ctx.restore();
+  });
+  m.halves = m.halves.filter(h => h.y < 1.25);
+  // أثر الإيد (مثل السيف)
+  m.trails.forEach((tr, i) => {
+    const pts = tr.filter(p => now - p.t < 220);
+    m.trails[i] = pts;
+    if (pts.length < 2) return;
+    ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = COLORS[i]; ctx.shadowBlur = H * 0.03;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = H * 0.018;
+    ctx.beginPath(); pts.forEach((p, k) => (k ? ctx.lineTo(p.x * W, p.y * H) : ctx.moveTo(p.x * W, p.y * H))); ctx.stroke();
+    ctx.restore();
+  });
+}
+function fruitPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'fruit') return;
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length) return;
+    [15, 16].forEach(k => {
+      const p = b.pts[k], key = i * 100 + k, prev = m.prev[key];
+      if (p.v < 0.3) { delete m.prev[key]; return; }
+      m.prev[key] = { x: p.x, y: p.y, t: now };
+      if (k === 16 || !m.trails[i].length || now - m.trails[i][m.trails[i].length - 1].t > 30) m.trails[i].push({ x: p.x, y: p.y, t: now });
+      if (!prev || now - prev.t > 300) return;
+      const speed = pxDist(p.x, p.y, prev.x, prev.y) / H / ((now - prev.t) / 1000);
+      if (speed < 1.1) return;               // لازم ضربة سريعة
+      m.items = m.items.filter(f => {
+        if (segDist(f.x, f.y, prev.x, prev.y, p.x, p.y) > f.r * H * 1.2) return true;
+        if (f.bomb) { addScore(i, -20, f.x, f.y, '#111827'); sfx.buzzer(); S.pops.push({ x: f.x, y: f.y, r: f.r * 1.5, color: '#ef4444', t0: now }); return false; }
+        addScore(i, 10, f.x, f.y);
+        sfx.click();
+        [-1, 1].forEach(side => m.halves.push({ x: f.x, y: f.y, vx: f.vx + side * 0.25, vy: f.vy * 0.3 - 0.2, rot: f.rot, spin: side * 4, r: f.r, e: f.e, side }));
+        return false;
+      });
+    });
+  });
+}
+async function fruitRound(tok) {
+  if (!await intro(tok, 'قطّعوا الفواكه! 🍉🔪<small>اضربوا بإيديكم ضربة سريعة — 💣 القنبلة −20 لا تلمسوها!</small>')) return;
+  newM({ kind: 'fruit', items: [], halves: [], next: 0, prev: {}, trails: S.players.map(() => []) });
+  S.pops = [];
+  if (!await playFor(tok, 15000)) return;
+  endTimed('🍉');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🥊 الملاكمة ----------
+function boxDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'box') return;
+  const dt = tickDt(now);
+  if (dt) {
+    m.age += dt * 1000;
+    S.players.forEach((p, i) => {
+      const b = S.live[i];
+      if (!b || m.targets.filter(t => t.i === i).length >= 2 || m.age < m.next[i]) return;
+      m.next[i] = m.age + rnd(500, 1000);
+      const reach = b.size * 0.6 * H / W;
+      m.targets.push({ i, x: clamp(b.cx + rnd(-reach, reach), 0.06, 0.94), y: clamp(b.top + rnd(-0.02, b.size * 0.45), 0.1, 0.85),
+        r: 0.058, born: m.age, life: 1900 - diff() * 700 });
+    });
+  }
+  m.targets = m.targets.filter(t => {
+    const k = (m.age - t.born) / t.life;
+    if (k >= 1) { m.miss.push({ x: t.x, y: t.y, t0: now }); return false; }
+    const x = t.x * W, y = t.y * H, R = t.r * H * Math.min(1, (m.age - t.born) / 150);
+    ctx.save();
+    [1, 0.66, 0.33].forEach((f, j) => { ctx.beginPath(); ctx.arc(x, y, R * f, 0, Math.PI * 2); ctx.fillStyle = j % 2 ? '#fff' : COLORS[t.i]; ctx.fill(); });
+    ctx.beginPath(); ctx.arc(x, y, R * 1.15, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - k));
+    ctx.lineWidth = H * 0.009; ctx.strokeStyle = '#fde047'; ctx.stroke();
+    ctx.restore();
+    return true;
+  });
+  m.miss = m.miss.filter(o => now - o.t0 < 500);
+  m.miss.forEach(o => { ctx.save(); ctx.globalAlpha = 1 - (now - o.t0) / 500; emoji('💨', o.x * W, o.y * H, H * 0.07); ctx.restore(); });
+  handDots('🥊');
+}
+function boxPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'box') return;
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length) return;
+    const hands = ptsOf(b, HANDS);
+    m.targets = m.targets.filter(t => {
+      if (t.i !== i || !hands.some(h => pxDist(h.x, h.y, t.x, t.y) < t.r * H * 1.35)) return true;
+      const pts = 10 + Math.round(10 * (1 - (m.age - t.born) / t.life));
+      addScore(i, pts, t.x, t.y);
+      S.pops.push({ x: t.x, y: t.y, r: t.r, color: COLORS[i], t0: now });
+      sfx.click();
+      return false;
+    });
+  });
+}
+async function boxRound(tok) {
+  if (!await intro(tok, 'ملاكمة! 🥊<small>اضربوا الأهداف اللي بلونكم بسرعة قبل ما تختفي</small>')) return;
+  newM({ kind: 'box', targets: [], miss: [], age: 0, next: S.players.map(() => 300) });
+  S.pops = [];
+  if (!await playFor(tok, 15000)) return;
+  endTimed('🥊');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🧤 الصدّاد ----------
+function keeperDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'keep') return;
+  const dt = tickDt(now);
+  if (dt) {
+    m.age += dt * 1000;
+    S.players.forEach((p, i) => {
+      const b = S.live[i];
+      if (!b || m.balls.some(o => o.i === i && !o.done) || m.age < m.next[i]) return;
+      m.next[i] = m.age + rnd(700, 1300);
+      const reach = b.size * 0.5 * H / W;
+      m.balls.push({ i, sx: rnd(0.3, 0.7), sy: rnd(0.2, 0.35), x: clamp(b.cx + rnd(-reach, reach), 0.06, 0.94),
+        y: clamp(b.top + rnd(0, b.size * 0.85), 0.1, 0.92), born: m.age, dur: 1250 - diff() * 450, done: false });
+    });
+    m.balls.forEach(o => {
+      if (o.done || m.age - o.born < o.dur) return;
+      o.done = true; o.doneAt = m.age;
+      const b = S.live[o.i], pts = b ? ptsOf(b, HANDS.concat(FEET)) : [];
+      const r = 0.075 * H;
+      const near = q => pxDist(q.x, q.y, o.x, o.y) < r * 1.5;
+      o.saved = pts.some(near) || S.hist.some(h => m.age && performance.now() - h.t < 250 && h.live[o.i] && ptsOf(h.live[o.i], HANDS.concat(FEET)).some(near));
+      if (o.saved) { addScore(o.i, 15, o.x, o.y); sfx.correct(); o.vx = (o.x - 0.5) * 2 || 0.5; o.vy = -1.2; }
+      else { floater('گول! 😬', o.x, o.y, '#111827', 900, 0.045); sfx.skip(); }
+    });
+  }
+  m.balls = m.balls.filter(o => {
+    if (!o.done) {
+      const k = Math.min(1, (m.age - o.born) / o.dur), e = k * k;
+      const x = o.sx + (o.x - o.sx) * e, y = o.sy + (o.y - o.sy) * e;
+      ctx.save(); ctx.globalAlpha = 0.35;
+      ctx.beginPath(); ctx.arc(o.x * W, o.y * H, 0.075 * H, 0, Math.PI * 2); ctx.lineWidth = H * 0.006; ctx.setLineDash([H * 0.015, H * 0.012]); ctx.strokeStyle = COLORS[o.i]; ctx.stroke();
+      ctx.restore();
+      emoji('⚽', x * W, y * H, (0.03 + 0.12 * e) * H, k * 8);
+      return true;
+    }
+    const t = (m.age - o.doneAt) / 1000;
+    if (t > 0.6) return false;
+    if (o.saved) emoji('⚽', (o.x + o.vx * t) * W, (o.y + o.vy * t + 1.5 * t * t) * H, 0.15 * H, t * 10);
+    else { ctx.save(); ctx.globalAlpha = 1 - t / 0.6; emoji('⚽', o.x * W, o.y * H, (0.15 + t * 0.3) * H); ctx.restore(); }
+    return true;
+  });
+  handDots('🧤');
+}
+async function keeperRound(tok) {
+  if (!await intro(tok, 'الصدّاد! 🧤<small>كرات جاية عليكم — صدّوها بإيديكم أو رجليكم</small>')) return;
+  newM({ kind: 'keep', balls: [], age: 0, next: S.players.map((p, i) => 400 + i * 300) });
+  if (!await playFor(tok, 15000)) return;
+  endTimed('🧤');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🔴 الليزر ----------
+const ankY = b => { const a = ptsOf(b, [27, 28, 29, 30], 0.35); return a.length ? Math.max(...a.map(p => p.y)) : null; };
+function laserDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'laser' || !m.wave) return;
+  const w = m.wave;
+  const firing = w.state === 'fire';
+  const blink = firing || Math.floor(now / 140) % 2 === 0;
+  ctx.save();
+  ctx.lineCap = 'round';
+  const line = (x1, y1, x2, y2) => {
+    if (firing) {
+      ctx.shadowColor = '#ef4444'; ctx.shadowBlur = H * 0.05;
+      ctx.strokeStyle = '#fecaca'; ctx.lineWidth = H * 0.022; ctx.setLineDash([]);
+    } else {
+      ctx.shadowBlur = 0; ctx.strokeStyle = blink ? 'rgba(239,68,68,.95)' : 'rgba(239,68,68,.35)'; ctx.lineWidth = H * 0.008; ctx.setLineDash([H * 0.03, H * 0.02]);
+    }
+    ctx.beginPath(); ctx.moveTo(x1 * W, y1 * H); ctx.lineTo(x2 * W, y2 * H); ctx.stroke();
+    if (firing) { ctx.shadowBlur = 0; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = H * 0.008; ctx.stroke(); }
+  };
+  if (w.type === 'vert') w.xs.forEach(x => line(x, 0, x, 1));
+  else line(0, w.y, 1, w.y);
+  if (!firing) {
+    const t = w.type === 'low' ? '🦘 اقفزوا!' : w.type === 'high' ? '🙇 انحنوا!' : '↔️ ابتعدوا عن الخط!';
+    if (w.type === 'vert') w.xs.forEach(x => label(ctx, '⚠️', x * W, H * 0.08, '#ef4444', H * 0.045));
+    else label(ctx, t, W / 2, (w.type === 'low' ? w.y - 0.08 : w.y - 0.07) * H, '#ef4444', H * 0.05);
+  }
+  ctx.restore();
+}
+function laserPose() {
+  const m = S.m;
+  if (!m || m.kind !== 'laser' || !m.wave || m.wave.state !== 'fire') return;
+  const w = m.wave;
+  S.players.forEach((p, i) => {
+    const b = S.live[i], base = w.base[i];
+    if (!b || !base) return;
+    if (w.type === 'low') { const a = ankY(b); if (a != null && base.ank - a > 0.045 * base.size) w.ok[i] = true; }
+    else if (w.type === 'high') { if (b.pts[0].v > 0.4 && b.pts[0].y > base.sh) w.ok[i] = true; }
+    else if (w.xs.some(x => skeletonHits(b.pts, { x: x - 0.004, y: 0, w: 0.008, h: 1 }))) w.hit[i] = true;
+  });
+}
+async function laserRound(tok) {
+  if (!await intro(tok, 'الليزر! 🔴<small>اقفزوا، انحنوا، أو ابتعدوا قبل ما ينطلق الليزر</small>', 1600)) return;
+  newM({ kind: 'laser', wave: null });
+  const WAVES = 4, warn = (SPEED[S.settings.speed] || 1000) * 1.5;
+  let lastType = '';
+  for (let k = 0; k < WAVES && tok === gameToken; k++) {
+    const pool = ['low', 'high', 'vert'].filter(t => t !== lastType && (S.round > 1 || t !== 'low'));
+    const type = pool[Math.floor(Math.random() * pool.length)];
+    lastType = type;
+    const base = S.players.map((p, i) => {
+      const b = S.live[i];
+      if (!b) return null;
+      const sh = vis(b, [11, 12], 0.4) ? (b.pts[11].y + b.pts[12].y) / 2 : b.top + b.size * 0.18;
+      return { ank: ankY(b) ?? b.bottom, sh, nose: b.pts[0].y, size: b.size };
+    });
+    const got = base.filter(Boolean);
+    const avg = f => (got.length ? got.reduce((s, x) => s + f(x), 0) / got.length : 0.5);
+    const w = { type, state: 'warn', base, ok: S.players.map(() => false), hit: S.players.map(() => false) };
+    if (type === 'low') w.y = clamp(avg(x => x.ank) - 0.03, 0.6, 0.97);
+    else if (type === 'high') w.y = clamp(avg(x => (x.nose + x.sh) / 2), 0.08, 0.6);
+    else {
+      const live = S.players.map((p, i) => S.live[i]).filter(Boolean);
+      const xs = shuffle(live.map(b => b.cx)).slice(0, Math.max(1, Math.ceil(live.length / 2)));
+      w.xs = xs.length ? xs : [0.5];
+    }
+    m_set(w);
+    sfx.tick();
+    await pausableSleep(tok, warn);
+    if (tok !== gameToken) return;
+    w.state = 'fire'; S.phase = 'play';
+    sfx.buzzer();
+    await pausableSleep(tok, 650);
+    if (tok !== gameToken) return;
+    S.phase = 'count';
+    S.players.forEach((p, i) => {
+      if (!base[i] && !S.live[i]) return;
+      const safe = type === 'vert' ? !w.hit[i] : w.ok[i];
+      if (safe) { S.m.gain[i] += 25; S.players[i].score += 25; floaterOver(i, '✓ +25', 1000); }
+      else floaterOver(i, '⚡ انضربت!', 1000);
+    });
+    updateHud();
+    if (w.ok.some(Boolean) || type === 'vert') sfx.correct();
+    S.m.wave = null;
+    await pausableSleep(tok, 800);
+  }
+  if (tok !== gameToken) return;
+  const deltas = S.m.gain.slice();
+  S.players.forEach((p, i) => { p.last = deltas[i]; });
+  updateHud(deltas);
+  S.m = null;
+  await pausableSleep(tok, 1000);
+}
+function m_set(w) { if (S.m) S.m.wave = w; }
+
+// ---------- 💪 تحدي التمارين ----------
+const EXERCISES = {
+  squat: { name: 'قرفصاء 🏋️', fig: POSES.squat.fig,
+    down: b => POSES.squat.test(b),
+    up: b => { if (!vis(b, [23, 24, 25, 26])) return false; const { P, torso } = frame(b); return (P(25).y + P(26).y) / 2 - (P(23).y + P(24).y) / 2 > 0.75 * torso; } },
+  jacks: { name: 'قفز وفتح الإيدين 🙌', fig: POSES.handsUp.fig,
+    down: b => vis(b, [11, 12, 15, 16]) && b.pts[15].y > b.pts[11].y && b.pts[16].y > b.pts[12].y,
+    up: b => POSES.handsUp.test(b) },
+  touch: { name: 'إيد فوگ وإيد تلمس الركبة 🤸', fig: POSES.rightUp.fig,
+    down: b => vis(b, [15, 16, 25, 26], 0.35) && (b.pts[15].y > b.pts[25].y - 0.03 || b.pts[16].y > b.pts[26].y - 0.03),
+    up: b => vis(b, [0, 15, 16]) && (b.pts[15].y < b.pts[0].y || b.pts[16].y < b.pts[0].y) },
+};
+function exPose() {
+  const m = S.m;
+  if (!m || m.kind !== 'ex') return;
+  S.players.forEach((p, i) => {
+    const b = S.live[i];
+    if (!b) return;
+    if (m.st[i] !== 'down' && m.ex.down(b)) m.st[i] = 'down';
+    else if (m.st[i] === 'down' && m.ex.up(b)) {
+      m.st[i] = 'up'; m.n[i]++;
+      S.m.gain[i] += 10; S.players[i].score += 10;
+      sfx.click(); updateHud();
+    }
+  });
+}
+function exDraw() {
+  const m = S.m;
+  if (!m || m.kind !== 'ex') return;
+  drawSign();
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length) return;
+    label(ctx, `💪 ${m.n[i]}`, b.headX * W, Math.min(0.92, b.bottom + 0.02) * H - H * 0.03, COLORS[i], H * 0.07);
+  });
+}
+async function exRound(tok) {
+  const keys = Object.keys(EXERCISES).filter(k => k !== S.lastEx);
+  const key = keys[Math.floor(Math.random() * keys.length)];
+  S.lastEx = key;
+  const ex = EXERCISES[key];
+  S.sign = { pose: { fig: ex.fig } };
+  if (!await intro(tok, `تحدي: ${ex.name}<small>منو يسوي أكثر عدد خلال 20 ثانية؟ كل وحدة +10</small>`, 2200)) { S.sign = null; return; }
+  newM({ kind: 'ex', ex, st: S.players.map(() => ''), n: S.players.map(() => 0) });
+  if (!await playFor(tok, 20000)) { S.sign = null; return; }
+  const deltas = S.m.gain.slice();
+  S.players.forEach((p, i) => { p.last = deltas[i]; });
+  const best = Math.max(...S.m.n);
+  S.m.n.forEach((n, i) => floaterOver(i, n === best && n > 0 ? `🏆 ${n}` : `${n}`, 2200));
+  updateHud(deltas);
+  sfx.bonus();
+  await pausableSleep(tok, 2000);
+  S.m = null; S.sign = null;
+}
+
+// ---------- 🏃 اركض بمكانك ----------
+const RUN_GOAL = 36;
+function runSide(b) {
+  const { P, torso } = frame(b);
+  const L = P(25), R = P(26), hl = P(23), hr = P(24);
+  if (L.v > 0.4 && R.v > 0.4 && hl.v > 0.4 && hr.v > 0.4) {
+    if (L.y - hl.y < 0.5 * torso) return 'L';
+    if (R.y - hr.y < 0.5 * torso) return 'R';
+    return '';
+  }
+  // الرجلين ما مبينة: نحسب حركة الإيدين (مثل الركض)
+  if (vis(b, [13, 14, 15, 16], 0.4)) {
+    if (P(15).y < P(13).y - 0.1 * torso && P(16).y > P(14).y) return 'L';
+    if (P(16).y < P(14).y - 0.1 * torso && P(15).y > P(13).y) return 'R';
+  }
+  return '';
+}
+function runPose() {
+  const m = S.m;
+  if (!m || m.kind !== 'run') return;
+  S.players.forEach((p, i) => {
+    const b = S.live[i];
+    if (!b || m.order.includes(i)) return;
+    const s = runSide(b);
+    if (s && s !== m.side[i]) {
+      m.side[i] = s;
+      m.pos[i]++;
+      if (m.pos[i] >= RUN_GOAL) { m.order.push(i); floaterOver(i, ['🥇', '🥈', '🥉', '4️⃣'][m.order.length - 1], 1600); sfx.correct(); }
+    }
+  });
+}
+function runDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'run') return;
+  const n = S.players.length, lh = 0.08, top = 0.87 - n * lh;
+  ctx.save();
+  S.players.forEach((p, i) => {
+    const y = (top + i * lh) * H, h = lh * H * 0.9;
+    roundRect(ctx, W * 0.03, y, W * 0.94, h, h * 0.25);
+    ctx.fillStyle = 'rgba(21,128,61,.78)'; ctx.fill();
+    ctx.lineWidth = H * 0.006; ctx.strokeStyle = COLORS[i]; ctx.stroke();
+    emoji('🏁', W * 0.94, y + h / 2, h * 0.8);
+    const k = Math.min(1, m.pos[i] / RUN_GOAL), x = W * (0.07 + 0.82 * k);
+    const bob = S.phase === 'play' && !m.order.includes(i) ? Math.sin(now / 80 + i) * h * 0.06 : 0;
+    ctx.save(); ctx.translate(x, y + h / 2 + bob); ctx.scale(-1, 1); emoji('🏃', 0, 0, h * 0.9); ctx.restore();
+    ctx.font = `800 ${h * 0.42}px Cairo, sans-serif`; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(p.name, W * 0.045, y + h / 2);
+  });
+  ctx.restore();
+}
+async function runRound(tok) {
+  if (!await intro(tok, 'اركضوا بمكانكم! 🏃<small>ارفعوا ركبكم بسرعة — يمين، يسار، يمين…</small>')) return;
+  newM({ kind: 'run', pos: S.players.map(() => 0), side: S.players.map(() => ''), order: [] });
+  const live = () => S.players.map((p, i) => i).filter(i => S.live[i] || S.m.pos[i] > 0);
+  let firstAt = 0;
+  if (!await playFor(tok, 30000, () => {
+    if (S.m.order.length && !firstAt) firstAt = performance.now();
+    return S.m.order.length >= S.players.length || live().every(i => S.m.order.includes(i)) && S.m.order.length > 0 || (firstAt && performance.now() - firstAt > 8000);
+  })) return;
+  const PTS = [100, 70, 50, 30];
+  const deltas = S.players.map((p, i) => { const k = S.m.order.indexOf(i); return k >= 0 ? PTS[k] : Math.round(S.m.pos[i] / RUN_GOAL * 25); });
+  finishRound(deltas, deltas.map(d => `🏃 +${d}`));
+  sfx.bonus();
+  await pausableSleep(tok, 2200);
+  S.m = null;
+}
+
+// ---------- 🎈 خلّيها بالهوا ----------
+function keepupSpawn(i) {
+  const b = S.live[i];
+  const x = b ? b.headX : (i + 0.5) / S.players.length;
+  return { i, x: clamp(x, 0.08, 0.92), y: b ? Math.max(0.08, b.top - 0.2) : 0.15, vx: 0, vy: 0, cool: 0, dropAt: 0 };
+}
+function keepupDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'up') return;
+  const dt = tickDt(now);
+  m.balls.forEach(o => {
+    if (o.dropAt) {
+      if (dt && now - o.dropAt > 900) Object.assign(o, keepupSpawn(o.i));
+      else { ctx.save(); ctx.globalAlpha = Math.max(0, 1 - (now - o.dropAt) / 900); emoji('💥', o.x * W, 0.95 * H, H * 0.12); ctx.restore(); }
+      return;
+    }
+    if (dt) {
+      o.vy += 0.42 * dt; o.vx *= Math.pow(0.6, dt);
+      o.x += o.vx * dt; o.y += o.vy * dt;
+      if (o.x < 0.05) { o.x = 0.05; o.vx = Math.abs(o.vx); }
+      if (o.x > 0.95) { o.x = 0.95; o.vx = -Math.abs(o.vx); }
+      if (o.y < 0.06) { o.y = 0.06; o.vy = Math.abs(o.vy) * 0.3; }
+      if (o.y > 1.02) {
+        o.dropAt = now; m.drops[o.i]++;
+        if (m.gain[o.i] > 0) addScore(o.i, -Math.min(20, m.gain[o.i]), o.x, 0.9, '#111827');
+        sfx.buzzer();
+        return;
+      }
+    }
+    const R = 0.075 * H, x = o.x * W, y = o.y * H;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y + R); ctx.quadraticCurveTo(x + R * 0.3, y + R * 1.6, x, y + R * 2.2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y, R * 0.86, R, 0, 0, Math.PI * 2); ctx.fillStyle = COLORS[o.i]; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.font = `800 ${R * 0.8}px Cairo, sans-serif`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(m.hits[o.i]), x, y + R * 0.05);
+    ctx.restore();
+  });
+  handDots();
+}
+function keepupPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'up') return;
+  m.balls.forEach(o => {
+    const b = S.live[o.i];
+    if (!b || o.dropAt || now < o.cool) return;
+    const pts = ptsOf(b, [0].concat(HANDS));
+    const h = pts.find(q => pxDist(q.x, q.y, o.x, o.y) < 0.075 * H * 1.35);
+    if (!h) return;
+    o.cool = now + 380;
+    o.vy = -rnd(0.62, 0.78);
+    o.vx = clamp(o.vx + (o.x - h.x) * 3 + rnd(-0.08, 0.08), -0.4, 0.4);
+    m.hits[o.i]++;
+    addScore(o.i, 10);
+    sfx.click();
+  });
+}
+async function keepupRound(tok) {
+  if (!await intro(tok, 'خلّوها بالهوا! 🎈<small>كل واحد إله بالون بلونه — ضربوه لفوگ ولا تخلوه يوگع</small>')) return;
+  newM({ kind: 'up', balls: S.players.map((p, i) => keepupSpawn(i)), hits: S.players.map(() => 0), drops: S.players.map(() => 0) });
+  if (!await playFor(tok, 20000)) return;
+  endTimed('🎈');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- ✍️ ارسم بالهوا ----------
+const SHAPES = {
+  circle: { name: 'دائرة ⭕', pts: [...Array(48)].map((_, k) => [Math.cos(k / 48 * Math.PI * 2), Math.sin(k / 48 * Math.PI * 2)]).concat([[1, 0]]) },
+  star: { name: 'نجمة ⭐', pts: [...Array(11)].map((_, k) => { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 0.42 : 1; return [Math.cos(a) * r, Math.sin(a) * r]; }) },
+  heart: { name: 'قلب ❤️', pts: [...Array(49)].map((_, k) => { const t = k / 48 * Math.PI * 2; return [Math.pow(Math.sin(t), 3), -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16]; }) },
+  triangle: { name: 'مثلث 🔺', pts: [[0, -1], [0.95, 0.75], [-0.95, 0.75], [0, -1]] },
+  square: { name: 'مربع ⬜', pts: [[-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85], [-0.85, -0.85]] },
+  zigzag: { name: 'زگزاگ ⚡', pts: [[-1, 0.4], [-0.5, -0.4], [0, 0.4], [0.5, -0.4], [1, 0.4]] },
+};
+// نقسم الشكل لنقاط متساوية
+function resample(pts, n) {
+  const segs = [];
+  let total = 0;
+  for (let k = 1; k < pts.length; k++) { const l = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); segs.push(l); total += l; }
+  const out = [];
+  for (let j = 0; j < n; j++) {
+    let d = j / (n - 1) * total, k = 0;
+    while (k < segs.length - 1 && d > segs[k]) { d -= segs[k]; k++; }
+    const t = segs[k] ? d / segs[k] : 0;
+    out.push([pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t]);
+  }
+  return out;
+}
+function shapePlace(i) {
+  const n = S.players.length, colW = W / n;
+  const size = Math.min(colW * 0.4, H * 0.3);
+  return { cx: colW * (i + 0.5), cy: H * 0.45, size };
+}
+function airPen(b) {
+  const c = [19, 20].map(k => b.pts[k]).filter(p => p.v > 0.35);
+  if (!c.length) return null;
+  const p = c.reduce((a, q) => (q.y < a.y ? q : a));
+  // نرسم بس إذا الإيد فوگ الخصر
+  const hip = ptsOf(b, [23, 24]);
+  if (hip.length && p.y > Math.min(...hip.map(q => q.y))) return null;
+  return p;
+}
+function airPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'air') return;
+  S.players.forEach((pl, i) => {
+    const b = S.live[i];
+    const p = b && airPen(b);
+    if (!p) { m.lift[i] = true; return; }
+    m.trails[i].push({ x: p.x * W, y: p.y * H, br: m.lift[i] });
+    m.lift[i] = false;
+  });
+}
+function airDraw() {
+  const m = S.m;
+  if (!m || m.kind !== 'air') return;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  S.players.forEach((pl, i) => {
+    const { cx, cy, size } = shapePlace(i);
+    ctx.beginPath();
+    m.shape.pts.forEach(([x, y], k) => (k ? ctx.lineTo(cx + x * size, cy + y * size) : ctx.moveTo(cx + x * size, cy + y * size)));
+    ctx.lineWidth = H * 0.05; ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.stroke();
+    ctx.lineWidth = H * 0.008; ctx.setLineDash([H * 0.02, H * 0.015]); ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([]);
+    const tr = m.trails[i];
+    ctx.lineWidth = H * 0.018; ctx.strokeStyle = COLORS[i]; ctx.shadowColor = COLORS[i]; ctx.shadowBlur = H * 0.02;
+    ctx.beginPath();
+    tr.forEach((p, k) => (k && !p.br ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.stroke(); ctx.shadowBlur = 0;
+    if (m.score) label(ctx, `${m.score[i]}%`, cx, cy + size + H * 0.08, COLORS[i], H * 0.06);
+  });
+  ctx.restore();
+  if (S.phase === 'play') S.live.forEach((b, i) => {
+    const p = b && i < S.players.length && airPen(b);
+    if (p) emoji('☝️', p.x * W, p.y * H - H * 0.03, H * 0.07);
+  });
+}
+function airScore(i) {
+  const m = S.m, { cx, cy, size } = shapePlace(i);
+  const tr = m.trails[i];
+  if (tr.length < 5) return 0;
+  const sp = resample(m.shape.pts, 80).map(([x, y]) => [cx + x * size, cy + y * size]);
+  const tol = size * 0.22;
+  const covered = sp.filter(([x, y]) => tr.some(p => Math.hypot(p.x - x, p.y - y) < tol)).length / sp.length;
+  const precise = tr.filter(p => sp.some(([x, y]) => Math.hypot(p.x - x, p.y - y) < tol * 1.4)).length / tr.length;
+  return Math.round(100 * covered * (0.35 + 0.65 * precise));
+}
+async function airRound(tok) {
+  const keys = Object.keys(SHAPES).filter(k => k !== S.lastShape);
+  const key = keys[Math.floor(Math.random() * keys.length)];
+  S.lastShape = key;
+  newM({ kind: 'air', shape: SHAPES[key], trails: S.players.map(() => []), lift: S.players.map(() => true), score: null });
+  if (!await intro(tok, `ارسموا ${SHAPES[key].name} بإصبعكم ☝️<small>مشّوا إصبعكم على الخط اللي بصفحتكم</small>`, 2200)) { S.m = null; return; }
+  S.m.trails = S.players.map(() => []);
+  if (!await playFor(tok, 11000)) return;
+  S.m.score = S.players.map((p, i) => airScore(i));
+  const deltas = S.m.score.slice();
+  finishRound(deltas, deltas.map(d => `✍️ ${d}`));
+  sfx.bonus();
+  await pausableSleep(tok, 2600);
+  S.m = null;
+}
+
 const MODES = {
   dodge: { round: dodgeRound },
   balloons: { round: balloonRound, onPose: balloonHits, draw: drawBalloons, detectMs: 55 },
   wall: { round: wallRound, draw: drawWall },
   freeze: { round: freezeRound, onPose: freezeTrack, detectMs: 90 },
   simon: { round: simonRound, onPose: simonTrack, draw: drawSign, detectMs: 80 },
+  fruit: { round: fruitRound, onPose: fruitPose, draw: n => { fruitDraw(n); drawBalloons(n); }, detectMs: 50 },
+  boxing: { round: boxRound, onPose: boxPose, draw: n => { boxDraw(n); drawBalloons(n); }, detectMs: 55 },
+  keeper: { round: keeperRound, draw: keeperDraw, detectMs: 55 },
+  laser: { round: laserRound, onPose: laserPose, draw: laserDraw, detectMs: 50 },
+  exercise: { round: exRound, onPose: exPose, draw: exDraw, detectMs: 70 },
+  run: { round: runRound, onPose: runPose, draw: runDraw, detectMs: 60 },
+  keepup: { round: keepupRound, onPose: keepupPose, draw: keepupDraw, detectMs: 50 },
+  airdraw: { round: airRound, onPose: airPose, draw: airDraw, detectMs: 50 },
 };
