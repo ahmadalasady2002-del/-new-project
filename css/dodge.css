@@ -61,7 +61,7 @@ body.dodge { background: radial-gradient(ellipse at 50% 0%, #1b1640 0%, #0b1020 
 
 
 /* قائمة الألعاب */
-.d-modes { width: min(96vw, calc(var(--u) * 130)); grid-template-columns: repeat(8, 1fr); gap: calc(var(--u) * 1); }
+.d-modes { width: min(96vw, calc(var(--u) * 130)); grid-template-columns: repeat(9, 1fr); gap: calc(var(--u) * 1); }
 .d-mode { cursor: pointer; padding: calc(var(--u) * 1) calc(var(--u) * .6); }
 .d-mode .ic { font-size: calc(var(--u) * 3.6); }
 .d-mode .nm { font-size: calc(var(--u) * 1.7); }

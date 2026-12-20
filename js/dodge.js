@@ -24,6 +24,7 @@ const S = {
   hist: [], bal: null, simon: null, freeze: null, m: null, curMode: null,
 };
 window.__DODGE = S;
+window.__dodgeTest = () => ({ trackBodies, liveFromTrack });
 try { Object.assign(S.settings, JSON.parse(localStorage.getItem('st-dodge') || '{}').settings || {}); } catch (e) { /* ignore */ }
 try { S.names = JSON.parse(localStorage.getItem('st-dodge') || '{}').names || S.names; } catch (e) { /* ignore */ }
 const save = () => { try { localStorage.setItem('st-dodge', JSON.stringify({ settings: S.settings, names: S.names })); } catch (e) { /* ignore */ } };
@@ -43,10 +44,12 @@ const MODE_INFO = {
   boxing: { icon: '🥊', name: 'الملاكمة', rule: 'اضربوا الأهداف اللي بلونكم قبل ما تختفي' },
   keeper: { icon: '🧤', name: 'الصدّاد', rule: 'كرات جاية عليكم، صدّوها بإيديكم أو رجليكم' },
   laser: { icon: '🔴', name: 'الليزر', rule: 'اقفزوا، انحنوا، أو ابتعدوا قبل ما ينطلق الليزر' },
-  exercise: { icon: '💪', name: 'تحدي التمارين', rule: 'منو يسوي أكثر قرفصاء أو قفز خلال 20 ثانية' },
-  run: { icon: '🏃', name: 'اركض بمكانك', rule: 'ارفعوا ركبكم بسرعة وشخصيتكم تركض للنهاية' },
   keepup: { icon: '🎈', name: 'خلّيها بالهوا', rule: 'ضربوا بالونكم لفوگ ولا تخلوه يوگع' },
   airdraw: { icon: '✍️', name: 'ارسم بالهوا', rule: 'ارسموا الشكل بإصبعكم بالهوا، والأدق يفوز' },
+  catch: { icon: '🧺', name: 'الصيّاد', rule: 'الزموا الحلويات بإيديكم وابتعدوا عن الخايسة' },
+  rhythm: { icon: '💃', name: 'رقصة الإيقاع', rule: 'سوّوا الحركة بوقتها ويا الموسيقى بالضبط' },
+  volley: { icon: '🏐', name: 'الكرة الطائرة', rule: 'يسار ضد يمين — ضربوا الكرة لصفحة الثانية' },
+  ski: { icon: '🏂', name: 'المتزلج', rule: 'تحركوا يمين ويسار، اجمعوا الذهب وتفادوا الصخور' },
 };
 (function renderModes() {
   const grid = $('#d-modes');
@@ -127,8 +130,8 @@ function loadModel() {
     const fs = await FilesetResolver.forVisionTasks(base + 'wasm');
     const opts = delegate => ({
       baseOptions: { modelAssetPath: base + 'pose_landmarker_lite.task', delegate },
-      runningMode: 'VIDEO', numPoses: 4, outputSegmentationMasks: true,
-      minPoseDetectionConfidence: 0.35, minPosePresenceConfidence: 0.35, minTrackingConfidence: 0.35,
+      runningMode: 'VIDEO', numPoses: 5, outputSegmentationMasks: true,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     });
     try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
     catch (e) { landmarker = await PoseLandmarker.createFromOptions(fs, opts('CPU')); }
@@ -270,7 +273,7 @@ function bodyInfo(lms) {
   const cx = hips.length ? hips.reduce((s, p) => s + p.x, 0) / hips.length : (Math.min(...xs) + Math.max(...xs)) / 2;
   const head = pts.slice(0, 11).filter(p => p.v > 0.3);
   return {
-    pts, cx,
+    pts, cx, nVis: pts.filter(p => p.v > 0.5).length,
     top: head.length ? Math.min(...head.map(p => p.y)) : Math.min(...ys),
     headX: head.length ? head.reduce((s, p) => s + p.x, 0) / head.length : cx,
     bottom: Math.max(...ys), size: Math.max(...ys) - Math.min(...ys),
@@ -302,6 +305,90 @@ function assign(bodies) {
 
 // اللعبة الحالية (بالخلطة تتغير كل جولة)
 const curMode = () => MODES[S.curMode] || MODES[S.settings.mode] || MODES.dodge;
+// ---------- تتبّع اللاعبين ----------
+// كل لاعب يبقى نفس الشخص حتى لو تحرك أو راح لصفحة غيره: نطابق كل جسم بآخر مكان شفنا بيه اللاعب.
+// بالانتظار (قبل ما تبدي اللعبة) الترتيب من اليسار لليمين حتى كل واحد ياخذ مكانه.
+const HOLD_MS = 450;               // إذا الجسم غاب لحظة نخليه بمكانه حتى ما يختفي الاسم
+function cleanBodies(bodies) {
+  const ok = bodies.filter(b => b.nVis >= 7 && b.size > 0.1);
+  ok.sort((a, c) => c.nVis - a.nVis);
+  const out = [];
+  ok.forEach(b => {     // نشيل الأجسام المكررة (نفس الشخص انكشف مرتين)
+    if (!out.some(o => Math.abs(o.cx - b.cx) < 0.05 && Math.abs(o.top - b.top) < 0.08)) out.push(b);
+  });
+  return out;
+}
+function smooth(prev, b, now) {
+  if (!prev || now - prev.seen > 300) return b;
+  const a = 0.62;          // كم نصدّق الفريم الجديد
+  b.pts = b.pts.map((p, k) => {
+    const q = prev.b.pts[k];
+    if (!q || q.v < 0.3 || p.v < 0.3) return p;
+    // إذا النقطة قفزت مسافة غريبة بفريم واحد نصدق الجديد (حركة سريعة حقيقية) بس نخفف الرجفة الصغيرة
+    const jump = Math.hypot(p.x - q.x, p.y - q.y);
+    const k2 = jump > 0.12 ? 0.85 : a;
+    return { x: q.x + (p.x - q.x) * k2, y: q.y + (p.y - q.y) * k2, v: p.v };
+  });
+  return Object.assign(b, bodyInfoFromPts(b.pts));
+}
+function bodyInfoFromPts(pts) {
+  const seen = pts.filter(p => p.v > 0.4);
+  const xs = (seen.length ? seen : pts).map(p => p.x), ys = (seen.length ? seen : pts).map(p => p.y);
+  const hips = [pts[23], pts[24]].filter(p => p.v > 0.3);
+  const cx = hips.length ? hips.reduce((s, p) => s + p.x, 0) / hips.length : (Math.min(...xs) + Math.max(...xs)) / 2;
+  const head = pts.slice(0, 11).filter(p => p.v > 0.3);
+  return { cx, top: head.length ? Math.min(...head.map(p => p.y)) : Math.min(...ys), headX: head.length ? head.reduce((s, p) => s + p.x, 0) / head.length : cx,
+    bottom: Math.max(...ys), size: Math.max(...ys) - Math.min(...ys) };
+}
+// يرجع لكل لاعب: {b, i} (i رقم الجسم بنتيجة الكاشف) أو null
+function trackBodies(raw, now, update = true) {
+  const n = S.settings.players;
+  if (!S.track || S.track.length !== n) S.track = new Array(n).fill(null);
+  const T = S.track;
+  const bodies = cleanBodies(raw.map((b, i) => Object.assign(b, { ri: i })));
+  let out = new Array(n).fill(null);
+  const fresh = S.phase === 'ready' || S.phase === 'setup' || T.every(t => !t);
+  if (fresh) {
+    assign(bodies).forEach((a, k) => { out[k] = a ? { b: a.b, i: a.b.ri } : null; });
+  } else {
+    // نجرب كل التوزيعات (أقصى 4 لاعبين و5 أجسام) وناخذ الأرخص
+    const cost = (k, b) => {
+      const t = T[k];
+      if (!t) return 0.55 + Math.abs(b.cx - (k + 0.5) / n) * 0.3;      // لاعب ما انشاف بعد
+      const age = now - t.seen;
+      const gate = 0.22 + 0.5 * Math.min(1, age / 1500);
+      const d = Math.abs(b.cx - t.cx) + 0.5 * Math.abs(b.top - t.top) + 0.4 * Math.abs(b.size - t.size);
+      return d > gate ? Infinity : d;
+    };
+    const MISS = 0.5;
+    let best = null, bestC = Infinity;
+    (function go(j, used, acc, c) {
+      if (c >= bestC) return;
+      if (j === bodies.length) { bestC = c; best = acc.slice(); return; }
+      for (let k = 0; k < n; k++) {
+        if (used & (1 << k)) continue;
+        const cc = cost(k, bodies[j]);
+        if (cc === Infinity) continue;
+        acc.push(k); go(j + 1, used | (1 << k), acc, c + cc); acc.pop();
+      }
+      acc.push(-1); go(j + 1, used, acc, c + MISS); acc.pop();     // هذا الجسم مو لاعب (متفرج)
+    })(0, 0, [], 0);
+    (best || []).forEach((k, j) => { if (k >= 0) out[k] = { b: bodies[j], i: bodies[j].ri }; });
+  }
+  if (update) {
+    out.forEach((o, k) => {
+      if (!o) return;
+      o.b = smooth(T[k], o.b, now);
+      T[k] = { cx: o.b.cx, top: o.b.top, size: o.b.size, seen: now, b: o.b };
+    });
+  }
+  return out;
+}
+// الأجسام الحالية مع «مسكة» قصيرة إذا الكاشف ضيّع واحد لحظة
+function liveFromTrack(now) {
+  return (S.track || []).map(t => (t && now - t.seen < HOLD_MS ? t.b : null));
+}
+
 // ---------- الحلقة ----------
 let lastDetect = 0, raf = 0;
 function loop() {
@@ -314,7 +401,8 @@ function loop() {
       lastDetect = now;
       detect(res => {
         const bodies = (res.landmarks || []).map(bodyInfo);
-        S.live = assign(bodies).map(a => (a ? a.b : null));
+        trackBodies(bodies, now);
+        S.live = liveFromTrack(now);
       });
       S.hist.push({ t: now, live: S.live });
       while (S.hist.length && now - S.hist[0].t > 1500) S.hist.shift();
@@ -338,7 +426,16 @@ function render(now) {
   if (mode.draw) mode.draw(now);
   // أسامي اللاعبين فوق روسهم
   S.live.forEach((b, i) => {
-    if (!b) return;
+    if (!b) {
+      // اللاعب غاب: نخلي اسمه باهت بآخر مكان شوية
+      const t = S.track && S.track[i];
+      if (t && now - t.seen < 2500 && S.phase !== 'end') {
+        ctx.save(); ctx.globalAlpha = 0.45;
+        label(ctx, nameOf(i) + ' 👀', t.b.headX * W, Math.max(0.05, t.top - 0.08) * H, COLORS[i], H * 0.035);
+        ctx.restore();
+      }
+      return;
+    }
     const x = b.headX * W, y = Math.max(0.05, b.top - 0.08) * H;
     if (S.phase === 'end' && i === S.winner) {
       ctx.save(); ctx.font = `${H * 0.16}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
@@ -386,7 +483,7 @@ function newGame() {
   S.players = [...Array(S.settings.players).keys()].map(i => ({ name: nameOf(i), score: 0, last: null }));
   S.round = 0; S.boxes = []; S.winner = -1; S.confetti = []; S.paused = false;
   S.floaters = []; S.balloons = []; S.pops = []; S.wall = null; S.sign = null; S.lastType = null;
-  S.bal = null; S.simon = null; S.freeze = null; S.m = null; S.curMode = null;
+  S.bal = null; S.simon = null; S.freeze = null; S.m = null; S.curMode = null; S.track = null;
   dance.stop();
   $('#overlay').classList.remove('show');
   $('#shot').classList.remove('show');
@@ -490,7 +587,7 @@ function makePattern(r) {
   const d = (r - 1) / Math.max(1, S.settings.rounds - 1);
   const n = S.settings.players;
   const sq = (x, y, s) => ({ x, y, w: s * A, h: s });
-  const types = r <= 2 ? ['random'] : ['random', 'random', 'floor', 'head', 'side', 'columns'];
+  const types = r <= 2 ? ['random', 'frame', 'center'] : ['random', 'random', 'floor', 'head', 'side', 'columns', 'frame', 'center', 'diag', 'holes', 'corners', 'halfHead'];
   let type = types[Math.floor(Math.random() * types.length)];
   if (type === S.lastType && type !== 'random') type = 'random';
   S.lastType = type;
@@ -519,6 +616,47 @@ function makePattern(r) {
       boxes.push(sq(x, 0.02 + i * (0.96 / rows), s * 0.95));
     }
     hint = left ? 'كلكم روحوا لليمين! ➡️' : '⬅️ كلكم روحوا لليسار!';
+  } else if (type === 'frame') {
+    // الأطراف كلها مسكرة: تجمعوا بالنص
+    const s = 0.17, w = s * A, k = Math.ceil(1 / w);
+    for (let i = 0; i < k; i++) boxes.push(sq(i * (1 / k) + (1 / k - w) / 2, 0.02, s));
+    for (let i = 1; i < Math.floor(0.96 / s); i++) { boxes.push(sq(0.005, 0.02 + i * s * 1.03, s)); boxes.push(sq(1 - w - 0.005, 0.02 + i * s * 1.03, s)); }
+    hint = 'كلشي مسكّر إلا النص! تجمّعوا بالنص 🤝';
+  } else if (type === 'center') {
+    const s = 0.2, w = s * A, rows = Math.floor(0.96 / s);
+    const cols = n > 2 ? 1 : 2;
+    for (let c = 0; c < cols; c++) for (let i = 0; i < rows; i++) boxes.push(sq(0.5 - cols * w / 2 + c * w, 0.02 + i * (0.96 / rows), s * 0.95));
+    hint = 'النص مسكّر! تفرّقوا يمين ويسار ↔️';
+  } else if (type === 'diag') {
+    const s = 0.19, w = s * A, down = Math.random() < 0.5;
+    const k = Math.floor(1 / (w * 1.05));
+    for (let i = 0; i < k; i++) {
+      const y = 0.02 + (down ? i : k - 1 - i) / Math.max(1, k - 1) * (0.96 - s);
+      boxes.push(sq(i * (1 / k) + (1 / k - w) / 2, y, s));
+    }
+    hint = down ? 'خط مايل ↘️ — شوفوا وين الفراغ!' : 'خط مايل ↗️ — شوفوا وين الفراغ!';
+  } else if (type === 'holes') {
+    // جدار كامل بيه فتحات بعدد اللاعبين: كل واحد يلگى فتحة
+    const s = 0.2, w = s * A, k = Math.floor(1 / (w * 1.02)), rows = Math.floor(0.96 / s);
+    const gaps = new Set(shuffle([...Array(k).keys()]).slice(0, Math.min(k - 1, n + (d < 0.5 ? 1 : 0))));
+    for (let c = 0; c < k; c++) if (!gaps.has(c)) for (let i = 0; i < rows; i++) boxes.push(sq(c * (1 / k) + (1 / k - w) / 2, 0.02 + i * (0.96 / rows), s * 0.95));
+    hint = 'كل واحد يلگى فتحة! 🕳️';
+  } else if (type === 'corners') {
+    const s = 0.22, w = s * A;
+    [[0.01, 0.02], [1 - w - 0.01, 0.02], [0.01, 0.98 - s], [1 - w - 0.01, 0.98 - s], [0.5 - w / 2, 0.02], [0.5 - w / 2, 0.98 - s]].forEach(([x, y]) => boxes.push(sq(x, y, s)));
+    for (let i = 0; i < 2 + Math.round(d * 3); i++) {
+      const b = sq(rnd(0.1, 0.9 - w), rnd(0.25, 0.6), s * 0.8);
+      if (boxes.every(o => b.x + b.w < o.x || o.x + o.w < b.x || b.y + b.h < o.y || o.y + o.h < b.y)) boxes.push(b);
+    }
+    hint = 'الزوايا مسكّرة 📦 انتبهوا!';
+  } else if (type === 'halfHead') {
+    // نص الشاشة الراس مسكّر، والنص الثاني الرجلين مسكّرة
+    const s = 0.18, w = s * A, k = Math.ceil(1 / w), left = Math.random() < 0.5;
+    for (let i = 0; i < k; i++) {
+      const x = i * (1 / k) + (1 / k - w) / 2, isLeft = x + w / 2 < 0.5;
+      boxes.push(sq(x, isLeft === left ? 0.2 : 1 - s - 0.015, s));
+    }
+    hint = left ? 'يسار: انحنوا 🙇 — يمين: اقفزوا 🦘' : 'يسار: اقفزوا 🦘 — يمين: انحنوا 🙇';
   } else {
     const s = 0.2, w = s * A, rows = Math.floor(0.96 / s);
     const xs = shuffle([0.12, 0.5, 0.88]).slice(0, 2 + (d > 0.5 ? 1 : 0));
@@ -572,7 +710,7 @@ async function snapshot(tok) {
 function judge(res, final) {
   const lms = res.landmarks || [];
   const bodies = lms.map(bodyInfo);
-  const owners = assign(bodies);
+  const owners = trackBodies(bodies, performance.now(), false);
   const masks = (res.segmentationMasks || []).map(m => {
     try { return { w: m.width, h: m.height, data: new Float32Array(m.getAsFloat32Array()) }; } catch (e) { return null; }
   });
@@ -1264,7 +1402,7 @@ function fruitPose(now) {
       if (k === 16 || !m.trails[i].length || now - m.trails[i][m.trails[i].length - 1].t > 30) m.trails[i].push({ x: p.x, y: p.y, t: now });
       if (!prev || now - prev.t > 300) return;
       const speed = pxDist(p.x, p.y, prev.x, prev.y) / H / ((now - prev.t) / 1000);
-      if (speed < 1.1) return;               // لازم ضربة سريعة
+      if (speed < 0.9) return;               // لازم ضربة سريعة
       m.items = m.items.filter(f => {
         if (segDist(f.x, f.y, prev.x, prev.y, p.x, p.y) > f.r * H * 1.2) return true;
         if (f.bomb) { addScore(i, -20, f.x, f.y, '#111827'); sfx.buzzer(); S.pops.push({ x: f.x, y: f.y, r: f.r * 1.5, color: '#ef4444', t0: now }); return false; }
@@ -1491,127 +1629,6 @@ async function laserRound(tok) {
 }
 function m_set(w) { if (S.m) S.m.wave = w; }
 
-// ---------- 💪 تحدي التمارين ----------
-const EXERCISES = {
-  squat: { name: 'قرفصاء 🏋️', fig: POSES.squat.fig,
-    down: b => POSES.squat.test(b),
-    up: b => { if (!vis(b, [23, 24, 25, 26])) return false; const { P, torso } = frame(b); return (P(25).y + P(26).y) / 2 - (P(23).y + P(24).y) / 2 > 0.75 * torso; } },
-  jacks: { name: 'قفز وفتح الإيدين 🙌', fig: POSES.handsUp.fig,
-    down: b => vis(b, [11, 12, 15, 16]) && b.pts[15].y > b.pts[11].y && b.pts[16].y > b.pts[12].y,
-    up: b => POSES.handsUp.test(b) },
-  touch: { name: 'إيد فوگ وإيد تلمس الركبة 🤸', fig: POSES.rightUp.fig,
-    down: b => vis(b, [15, 16, 25, 26], 0.35) && (b.pts[15].y > b.pts[25].y - 0.03 || b.pts[16].y > b.pts[26].y - 0.03),
-    up: b => vis(b, [0, 15, 16]) && (b.pts[15].y < b.pts[0].y || b.pts[16].y < b.pts[0].y) },
-};
-function exPose() {
-  const m = S.m;
-  if (!m || m.kind !== 'ex') return;
-  S.players.forEach((p, i) => {
-    const b = S.live[i];
-    if (!b) return;
-    if (m.st[i] !== 'down' && m.ex.down(b)) m.st[i] = 'down';
-    else if (m.st[i] === 'down' && m.ex.up(b)) {
-      m.st[i] = 'up'; m.n[i]++;
-      S.m.gain[i] += 10; S.players[i].score += 10;
-      sfx.click(); updateHud();
-    }
-  });
-}
-function exDraw() {
-  const m = S.m;
-  if (!m || m.kind !== 'ex') return;
-  drawSign();
-  S.live.forEach((b, i) => {
-    if (!b || i >= S.players.length) return;
-    label(ctx, `💪 ${m.n[i]}`, b.headX * W, Math.min(0.92, b.bottom + 0.02) * H - H * 0.03, COLORS[i], H * 0.07);
-  });
-}
-async function exRound(tok) {
-  const keys = Object.keys(EXERCISES).filter(k => k !== S.lastEx);
-  const key = keys[Math.floor(Math.random() * keys.length)];
-  S.lastEx = key;
-  const ex = EXERCISES[key];
-  S.sign = { pose: { fig: ex.fig } };
-  if (!await intro(tok, `تحدي: ${ex.name}<small>منو يسوي أكثر عدد خلال 20 ثانية؟ كل وحدة +10</small>`, 2200)) { S.sign = null; return; }
-  newM({ kind: 'ex', ex, st: S.players.map(() => ''), n: S.players.map(() => 0) });
-  if (!await playFor(tok, 20000)) { S.sign = null; return; }
-  const deltas = S.m.gain.slice();
-  S.players.forEach((p, i) => { p.last = deltas[i]; });
-  const best = Math.max(...S.m.n);
-  S.m.n.forEach((n, i) => floaterOver(i, n === best && n > 0 ? `🏆 ${n}` : `${n}`, 2200));
-  updateHud(deltas);
-  sfx.bonus();
-  await pausableSleep(tok, 2000);
-  S.m = null; S.sign = null;
-}
-
-// ---------- 🏃 اركض بمكانك ----------
-const RUN_GOAL = 36;
-function runSide(b) {
-  const { P, torso } = frame(b);
-  const L = P(25), R = P(26), hl = P(23), hr = P(24);
-  if (L.v > 0.4 && R.v > 0.4 && hl.v > 0.4 && hr.v > 0.4) {
-    if (L.y - hl.y < 0.5 * torso) return 'L';
-    if (R.y - hr.y < 0.5 * torso) return 'R';
-    return '';
-  }
-  // الرجلين ما مبينة: نحسب حركة الإيدين (مثل الركض)
-  if (vis(b, [13, 14, 15, 16], 0.4)) {
-    if (P(15).y < P(13).y - 0.1 * torso && P(16).y > P(14).y) return 'L';
-    if (P(16).y < P(14).y - 0.1 * torso && P(15).y > P(13).y) return 'R';
-  }
-  return '';
-}
-function runPose() {
-  const m = S.m;
-  if (!m || m.kind !== 'run') return;
-  S.players.forEach((p, i) => {
-    const b = S.live[i];
-    if (!b || m.order.includes(i)) return;
-    const s = runSide(b);
-    if (s && s !== m.side[i]) {
-      m.side[i] = s;
-      m.pos[i]++;
-      if (m.pos[i] >= RUN_GOAL) { m.order.push(i); floaterOver(i, ['🥇', '🥈', '🥉', '4️⃣'][m.order.length - 1], 1600); sfx.correct(); }
-    }
-  });
-}
-function runDraw(now) {
-  const m = S.m;
-  if (!m || m.kind !== 'run') return;
-  const n = S.players.length, lh = 0.08, top = 0.87 - n * lh;
-  ctx.save();
-  S.players.forEach((p, i) => {
-    const y = (top + i * lh) * H, h = lh * H * 0.9;
-    roundRect(ctx, W * 0.03, y, W * 0.94, h, h * 0.25);
-    ctx.fillStyle = 'rgba(21,128,61,.78)'; ctx.fill();
-    ctx.lineWidth = H * 0.006; ctx.strokeStyle = COLORS[i]; ctx.stroke();
-    emoji('🏁', W * 0.94, y + h / 2, h * 0.8);
-    const k = Math.min(1, m.pos[i] / RUN_GOAL), x = W * (0.07 + 0.82 * k);
-    const bob = S.phase === 'play' && !m.order.includes(i) ? Math.sin(now / 80 + i) * h * 0.06 : 0;
-    ctx.save(); ctx.translate(x, y + h / 2 + bob); ctx.scale(-1, 1); emoji('🏃', 0, 0, h * 0.9); ctx.restore();
-    ctx.font = `800 ${h * 0.42}px Cairo, sans-serif`; ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    ctx.fillText(p.name, W * 0.045, y + h / 2);
-  });
-  ctx.restore();
-}
-async function runRound(tok) {
-  if (!await intro(tok, 'اركضوا بمكانكم! 🏃<small>ارفعوا ركبكم بسرعة — يمين، يسار، يمين…</small>')) return;
-  newM({ kind: 'run', pos: S.players.map(() => 0), side: S.players.map(() => ''), order: [] });
-  const live = () => S.players.map((p, i) => i).filter(i => S.live[i] || S.m.pos[i] > 0);
-  let firstAt = 0;
-  if (!await playFor(tok, 30000, () => {
-    if (S.m.order.length && !firstAt) firstAt = performance.now();
-    return S.m.order.length >= S.players.length || live().every(i => S.m.order.includes(i)) && S.m.order.length > 0 || (firstAt && performance.now() - firstAt > 8000);
-  })) return;
-  const PTS = [100, 70, 50, 30];
-  const deltas = S.players.map((p, i) => { const k = S.m.order.indexOf(i); return k >= 0 ? PTS[k] : Math.round(S.m.pos[i] / RUN_GOAL * 25); });
-  finishRound(deltas, deltas.map(d => `🏃 +${d}`));
-  sfx.bonus();
-  await pausableSleep(tok, 2200);
-  S.m = null;
-}
-
 // ---------- 🎈 خلّيها بالهوا ----------
 function keepupSpawn(i) {
   const b = S.live[i];
@@ -1707,23 +1724,44 @@ function shapePlace(i) {
   const size = Math.min(colW * 0.4, H * 0.3);
   return { cx: colW * (i + 0.5), cy: H * 0.45, size };
 }
-function airPen(b) {
-  const c = [19, 20].map(k => b.pts[k]).filter(p => p.v > 0.35);
-  if (!c.length) return null;
-  const p = c.reduce((a, q) => (q.y < a.y ? q : a));
-  // نرسم بس إذا الإيد فوگ الخصر
-  const hip = ptsOf(b, [23, 24]);
-  if (hip.length && p.y > Math.min(...hip.map(q => q.y))) return null;
-  return p;
+// القلم = نص الكف (بين الرسغ والسبابة)، وكل لاعب يبقى على نفس الإيد حتى ما يقفز الخط
+function handPt(b, side) {
+  const w = b.pts[side ? 16 : 15], f = b.pts[side ? 20 : 19];
+  if (w.v < 0.35) return null;
+  return f.v > 0.35 ? { x: (w.x + f.x * 2) / 3, y: (w.y + f.y * 2) / 3 } : { x: w.x, y: w.y };
+}
+function airPen(b, i, now) {
+  const m = S.m;
+  const hipY = Math.min(...ptsOf(b, [23, 24]).map(q => q.y).concat([1]));
+  const up = side => { const p = handPt(b, side); return p && p.y < hipY ? p : null; };
+  let side = m.hand[i];
+  if (side == null || (!up(side) && now - (m.handSeen[i] || 0) > 700)) {
+    const c = [0, 1].map(sd => ({ sd, p: up(sd) })).filter(o => o.p);
+    if (!c.length) return null;
+    side = c.reduce((a2, o) => (o.p.y < a2.p.y ? o : a2)).sd;
+    if (side !== m.hand[i]) { m.hand[i] = side; m.pen[i] = null; m.lift[i] = true; }
+  }
+  const p = up(side);
+  if (!p) return null;
+  m.handSeen[i] = now;
+  // تنعيم: نمشي نص الطريق لكل فريم
+  const q = m.pen[i];
+  const sm = q ? { x: q.x + (p.x - q.x) * 0.5, y: q.y + (p.y - q.y) * 0.5 } : p;
+  m.pen[i] = sm;
+  return sm;
 }
 function airPose(now) {
   const m = S.m;
   if (!m || m.kind !== 'air') return;
   S.players.forEach((pl, i) => {
     const b = S.live[i];
-    const p = b && airPen(b);
-    if (!p) { m.lift[i] = true; return; }
-    m.trails[i].push({ x: p.x * W, y: p.y * H, br: m.lift[i] });
+    const p = b && airPen(b, i, now);
+    if (!p) { m.lift[i] = true; m.pen[i] = null; return; }
+    const tr = m.trails[i], last = tr[tr.length - 1];
+    const x = p.x * W, y = p.y * H;
+    // قفزة كبيرة بفريم واحد = غلط بالكشف، نقطع الخط بدل ما نرسم خط طويل
+    if (last && !m.lift[i] && Math.hypot(x - last.x, y - last.y) > H * 0.16) m.lift[i] = true;
+    tr.push({ x, y, br: m.lift[i] });
     m.lift[i] = false;
   });
 }
@@ -1746,17 +1784,14 @@ function airDraw() {
     if (m.score) label(ctx, `${m.score[i]}%`, cx, cy + size + H * 0.08, COLORS[i], H * 0.06);
   });
   ctx.restore();
-  if (S.phase === 'play') S.live.forEach((b, i) => {
-    const p = b && i < S.players.length && airPen(b);
-    if (p) emoji('☝️', p.x * W, p.y * H - H * 0.03, H * 0.07);
-  });
+  if (S.phase === 'play') m.pen.forEach(p => { if (p) emoji('☝️', p.x * W, p.y * H - H * 0.03, H * 0.07); });
 }
 function airScore(i) {
   const m = S.m, { cx, cy, size } = shapePlace(i);
   const tr = m.trails[i];
   if (tr.length < 5) return 0;
   const sp = resample(m.shape.pts, 80).map(([x, y]) => [cx + x * size, cy + y * size]);
-  const tol = size * 0.22;
+  const tol = size * 0.25;
   const covered = sp.filter(([x, y]) => tr.some(p => Math.hypot(p.x - x, p.y - y) < tol)).length / sp.length;
   const precise = tr.filter(p => sp.some(([x, y]) => Math.hypot(p.x - x, p.y - y) < tol * 1.4)).length / tr.length;
   return Math.round(100 * covered * (0.35 + 0.65 * precise));
@@ -1765,7 +1800,7 @@ async function airRound(tok) {
   const keys = Object.keys(SHAPES).filter(k => k !== S.lastShape);
   const key = keys[Math.floor(Math.random() * keys.length)];
   S.lastShape = key;
-  newM({ kind: 'air', shape: SHAPES[key], trails: S.players.map(() => []), lift: S.players.map(() => true), score: null });
+  newM({ kind: 'air', shape: SHAPES[key], trails: S.players.map(() => []), lift: S.players.map(() => true), score: null, hand: S.players.map(() => null), handSeen: [], pen: S.players.map(() => null) });
   if (!await intro(tok, `ارسموا ${SHAPES[key].name} بإصبعكم ☝️<small>مشّوا إصبعكم على الخط اللي بصفحتكم</small>`, 2200)) { S.m = null; return; }
   S.m.trails = S.players.map(() => []);
   if (!await playFor(tok, 11000)) return;
@@ -1775,6 +1810,273 @@ async function airRound(tok) {
   sfx.bonus();
   await pausableSleep(tok, 2600);
   S.m = null;
+}
+
+// ---------- 🧺 الصيّاد ----------
+const GOODIES = ['🍬', '🍫', '🍩', '🍪', '🍭', '🧁', '🍓', '🍒'];
+const BADDIES = ['🪳', '🧦', '🦂', '💣'];
+function catchDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'catch') return;
+  const dt = tickDt(now);
+  if (dt && now >= m.next) {
+    const d = diff();
+    m.next = now + (750 - d * 300) * rnd(0.6, 1.3) / Math.max(1, S.players.length * 0.7);
+    const r = Math.random();
+    const type = r < 0.07 ? 'gem' : r < 0.25 + d * 0.08 ? 'bad' : 'good';
+    m.items.push({ x: rnd(0.07, 0.93), y: -0.08, vy: rnd(0.25, 0.4) + d * 0.15, r: 0.055, type, rot: rnd(-0.4, 0.4),
+      e: type === 'gem' ? '💎' : type === 'bad' ? BADDIES[Math.floor(Math.random() * BADDIES.length)] : GOODIES[Math.floor(Math.random() * GOODIES.length)] });
+  }
+  m.items.forEach(o => { o.y += o.vy * dt; emoji(o.e, o.x * W, o.y * H, o.r * 2 * H, o.rot); });
+  m.items = m.items.filter(o => o.y < 1.1);
+  handDots();
+}
+function catchPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'catch') return;
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length) return;
+    const hands = ptsOf(b, HANDS);
+    m.items = m.items.filter(o => {
+      if (!hands.some(h => pxDist(h.x, h.y, o.x, o.y) < o.r * H * 1.4)) return true;
+      const pts = o.type === 'gem' ? 30 : o.type === 'bad' ? -20 : 10;
+      addScore(i, pts, o.x, o.y, o.type === 'bad' ? '#111827' : null);
+      S.pops.push({ x: o.x, y: o.y, r: o.r, color: o.type === 'bad' ? '#ef4444' : COLORS[i], t0: now });
+      if (o.type === 'bad') sfx.buzzer(); else if (o.type === 'gem') sfx.bonus(); else sfx.click();
+      return false;
+    });
+  });
+}
+async function catchRound(tok) {
+  if (!await intro(tok, 'الصيّاد! 🧺<small>الزموا الحلويات بإيديكم 🍬 — 💎 +30 — وابتعدوا عن 🪳🧦🦂💣 (−20)</small>')) return;
+  newM({ kind: 'catch', items: [], next: 0 });
+  S.pops = [];
+  if (!await playFor(tok, 15000)) return;
+  endTimed('🧺');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 💃 رقصة الإيقاع ----------
+const BEAT = 484;                       // نفس سرعة موسيقى الرقص
+const RHYTHM_LEAD = 3200;               // الكرت يمشي هلگد قبل ما يوصل الدائرة
+function rhythmDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'rhythm') return;
+  // ساعة حقيقية (مو محدودة مثل الفيزياء) حتى تبقى ويا الموسيقى حتى لو الجهاز بطيء
+  const raw = Math.min(400, now - (m.last || now));
+  m.last = now;
+  if (S.phase === 'play' && !S.paused) m.clock += raw;
+  const y = H * 0.2, tx = W * 0.14, s = H * 0.2;
+  ctx.save();
+  // الشريط
+  roundRect(ctx, W * 0.03, y - s * 0.62, W * 0.94, s * 1.24, s * 0.2);
+  ctx.fillStyle = 'rgba(17,24,39,.55)'; ctx.fill();
+  // الدائرة اللي لازم الكرت يوصلها
+  const pulse = 1 + 0.06 * Math.max(0, 1 - ((m.clock % BEAT) / BEAT) * 3);
+  ctx.beginPath(); ctx.arc(tx, y, s * 0.6 * pulse, 0, Math.PI * 2);
+  ctx.lineWidth = H * 0.012; ctx.strokeStyle = '#fde047'; ctx.stroke();
+  m.notes.forEach(nt => {
+    const k = (nt.t - m.clock) / RHYTHM_LEAD;
+    if (k > 1.05 || nt.gone) return;
+    const x = tx + k * (W * 0.92 - tx);
+    if (k < -0.25) { nt.gone = true; return; }
+    ctx.save();
+    ctx.globalAlpha = k < 0 ? Math.max(0, 1 + k * 4) : 1;
+    roundRect(ctx, x - s / 2, y - s / 2, s, s, s * 0.14);
+    ctx.fillStyle = nt.judged ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.95)'; ctx.fill();
+    ctx.lineWidth = H * 0.006; ctx.strokeStyle = '#ec4899'; ctx.stroke();
+    drawFigure(ctx, nt.pose.fig, x, y, s * 0.82, '#db2777', s * 0.07);
+    ctx.restore();
+  });
+  ctx.restore();
+  // اسم الحركة الجاية
+  const nx = m.notes.find(nt => !nt.judged && nt.t - m.clock < RHYTHM_LEAD);
+  if (nx && S.phase === 'play') label(ctx, nx.pose.name, W / 2, y + s * 0.85, '#db2777', H * 0.045);
+}
+function rhythmPose() {
+  const m = S.m;
+  if (!m || m.kind !== 'rhythm') return;
+  m.notes.forEach(nt => {
+    if (nt.judged) return;
+    const off = m.clock - nt.t;
+    if (off < -520) return;
+    S.players.forEach((p, i) => {
+      if (nt.res[i] != null) return;
+      const b = S.live[i];
+      if (b && nt.pose.test(b)) {
+        const a = Math.abs(off);
+        nt.res[i] = a < 260 ? 30 : a < 520 ? 20 : 0;
+        if (nt.res[i]) { addScore(i, nt.res[i]); floaterOver(i, nt.res[i] === 30 ? 'ممتاز! ⭐' : 'زين 👍', 800); sfx.click(); }
+      }
+    });
+    if (off > 520) {
+      nt.judged = true;
+      S.players.forEach((p, i) => { if (nt.res[i] == null && S.live[i]) floaterOver(i, 'فاتتك 😅', 700); });
+    }
+  });
+}
+async function rhythmRound(tok) {
+  if (!await intro(tok, 'رقصة الإيقاع! 💃<small>سوّوا الحركة لما الكرت يوصل الدائرة الصفرة — بالضبط ممتاز ⭐ +30</small>', 2400)) return;
+  const pool = S.round <= 2 ? EASY_POSES : Object.keys(POSES);
+  const N = 7, gap = (S.settings.speed === 'fast' ? 5 : S.settings.speed === 'slow' ? 8 : 6) * BEAT;
+  let last = '';
+  const notes = [];
+  for (let k = 0; k < N; k++) {
+    const keys = pool.filter(x => x !== last);
+    last = keys[Math.floor(Math.random() * keys.length)];
+    notes.push({ pose: POSES[last], t: RHYTHM_LEAD + 400 + k * gap, res: S.players.map(() => null), judged: false });
+  }
+  newM({ kind: 'rhythm', clock: 0, notes });
+  dance.start();
+  const total = notes[N - 1].t + 900;
+  S.phase = 'play';
+  while (tok === gameToken && S.m && S.m.clock < total) {
+    if (S.paused) { await waitPause(tok); S.m.last = performance.now(); continue; }
+    await sleep(120);
+  }
+  dance.stop();
+  if (tok !== gameToken) return;
+  S.phase = 'count';
+  endTimed('💃');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🏐 الكرة الطائرة ----------
+const NET_TOP = 0.5;
+const teamOf = i => (S.players.length === 1 ? 0 : i < S.players.length / 2 ? 0 : 1);   // 0 = يسار، 1 = يمين
+function volleyServe(side) {
+  const m = S.m;
+  m.ball = { x: side === 0 ? 0.25 : 0.75, y: 0.15, vx: 0, vy: 0, cool: 0, last: -1, hits: 0 };
+  m.wait = performance.now() + 900;
+}
+function volleyDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'volley') return;
+  const dt = tickDt(now);
+  const solo = S.players.length === 1;
+  // الشبكة
+  if (!solo) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.fillRect(W * 0.495, NET_TOP * H, W * 0.01, H * (1 - NET_TOP));
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2;
+    for (let y = NET_TOP; y < 1; y += 0.04) { ctx.beginPath(); ctx.moveTo(W * 0.485, y * H); ctx.lineTo(W * 0.515, y * H); ctx.stroke(); }
+    ctx.fillStyle = '#fde047'; ctx.fillRect(W * 0.48, NET_TOP * H - 4, W * 0.04, 8);
+    ctx.restore();
+    label(ctx, String(m.pts[0]), W * 0.25, H * 0.12, '#334155', H * 0.07);
+    label(ctx, String(m.pts[1]), W * 0.75, H * 0.12, '#334155', H * 0.07);
+  }
+  const o = m.ball;
+  if (o && dt && now > m.wait) {
+    o.vy += 0.55 * dt;
+    o.x += o.vx * dt; o.y += o.vy * dt;
+    if (o.x < 0.04) { o.x = 0.04; o.vx = Math.abs(o.vx); }
+    if (o.x > 0.96) { o.x = 0.96; o.vx = -Math.abs(o.vx); }
+    if (o.y < 0.04) { o.y = 0.04; o.vy = Math.abs(o.vy) * 0.4; }
+    // الشبكة ترجّع الكرة
+    if (!solo && o.y > NET_TOP && Math.abs(o.x - 0.5) < 0.02) { o.vx = -o.vx * 0.6; o.x = o.x < 0.5 ? 0.478 : 0.522; }
+    if (o.y > 1.0) {
+      const side = solo ? 0 : o.x < 0.5 ? 0 : 1;
+      if (solo) { floater('💥 وگعت!', o.x, 0.9, '#111827', 1000, 0.05); sfx.buzzer(); }
+      else {
+        const win = 1 - side;
+        m.pts[win]++;
+        S.players.forEach((p, i) => { if (teamOf(i) === win) addScore(i, 20); });
+        floater(win === 0 ? '⬅️ نقطة!' : 'نقطة! ➡️', win === 0 ? 0.25 : 0.75, 0.3, '#16a34a', 1200, 0.07);
+        sfx.correct();
+      }
+      volleyServe(side);
+    }
+  }
+  if (o) {
+    const R = 0.065 * H;
+    emoji('🏐', o.x * W, o.y * H, R * 2, (o.x * 20) % 6.28);
+    if (now < m.wait) { ctx.save(); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.arc(o.x * W, o.y * H, R * 1.3, 0, Math.PI * 2); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); ctx.restore(); }
+  }
+  handDots();
+}
+function volleyPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'volley' || !m.ball || now < m.wait) return;
+  const o = m.ball, solo = S.players.length === 1;
+  if (now < o.cool) return;
+  S.live.forEach((b, i) => {
+    if (!b || i >= S.players.length || now < o.cool) return;
+    const h = ptsOf(b, [0].concat(HANDS)).find(q => pxDist(q.x, q.y, o.x, o.y) < 0.065 * H * 1.5);
+    if (!h) return;
+    o.cool = now + 350;
+    if (solo) { o.vx = clamp((o.x - h.x) * 3 + rnd(-0.15, 0.15), -0.4, 0.4); o.vy = -rnd(0.75, 0.9); addScore(i, 10); }
+    else {
+      const dir = teamOf(i) === 0 ? 1 : -1;
+      o.vx = dir * rnd(0.3, 0.45); o.vy = -rnd(0.75, 0.9);
+    }
+    sfx.click();
+  });
+}
+async function volleyRound(tok) {
+  const solo = S.players.length === 1;
+  const txt = solo ? 'ضربوا الكرة لفوگ ولا تخلوها توگع — كل ضربة +10' : 'فريق يسار ضد فريق يمين — ضربوا الكرة لصفحة الثانية، اللي توگع عنده يخسر';
+  if (!await intro(tok, `الكرة الطائرة! 🏐<small>${txt}</small>`, 2400)) return;
+  newM({ kind: 'volley', pts: [0, 0], ball: null, wait: 0 });
+  volleyServe(Math.random() < 0.5 ? 0 : 1);
+  if (!await playFor(tok, 30000)) return;
+  endTimed('🏐');
+  S.m = null;
+  await pausableSleep(tok, 1800);
+}
+
+// ---------- 🏂 المتزلج ----------
+const SKI_Y = 0.84;
+function skiDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'ski') return;
+  const dt = tickDt(now);
+  // الثلج
+  ctx.save(); ctx.fillStyle = 'rgba(224,242,254,.28)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+  if (dt) {
+    m.speed = 0.35 + diff() * 0.15 + (m.age || 0) / 1000 * 0.008;
+    m.age = (m.age || 0) + dt * 1000;
+    if (now >= m.next) {
+      m.next = now + rnd(380, 700) / Math.max(1, S.players.length * 0.6);
+      const r = Math.random();
+      m.items.push({ x: rnd(0.05, 0.95), y: -0.06, type: r < 0.5 ? 'coin' : 'rock', e: r < 0.5 ? '🪙' : ['🪨', '🌲', '⛄'][Math.floor(Math.random() * 3)] });
+    }
+    m.items.forEach(o => { o.y += m.speed * dt; });
+  }
+  m.items.forEach(o => emoji(o.e, o.x * W, o.y * H, H * 0.09));
+  // المتزلجين: كل واحد يمشي ويا جسمه
+  S.players.forEach((p, i) => {
+    const b = S.live[i];
+    if (b) m.x[i] = m.x[i] == null ? b.cx : m.x[i] + (b.cx - m.x[i]) * 0.35;
+    if (m.x[i] == null) return;
+    const x = m.x[i] * W, y = SKI_Y * H, hurt = now - (m.hurt[i] || 0) < 600;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, H * 0.065, 0, Math.PI * 2); ctx.fillStyle = hurt ? 'rgba(239,68,68,.8)' : COLORS[i]; ctx.fill();
+    ctx.lineWidth = H * 0.008; ctx.strokeStyle = '#fff'; ctx.stroke();
+    ctx.restore();
+    emoji(hurt ? '😵' : '🏂', x, y, H * 0.09);
+  });
+  if (dt) {
+    m.items = m.items.filter(o => {
+      if (o.y > 1.08) return false;
+      for (let i = 0; i < S.players.length; i++) {
+        if (m.x[i] == null || Math.abs(o.y - SKI_Y) > 0.06 || Math.abs(o.x - m.x[i]) * W > H * 0.08) continue;
+        if (o.type === 'coin') { addScore(i, 10, o.x, o.y - 0.05); sfx.click(); }
+        else { addScore(i, -15, o.x, o.y - 0.05, '#111827'); m.hurt[i] = now; sfx.buzzer(); }
+        return false;
+      }
+      return true;
+    });
+  }
+}
+async function skiRound(tok) {
+  if (!await intro(tok, 'المتزلج! 🏂<small>تحركوا يمين ويسار بجسمكم — اجمعوا 🪙 وتفادوا 🪨🌲⛄</small>')) return;
+  newM({ kind: 'ski', items: [], next: 0, x: S.players.map(() => null), hurt: [] });
+  if (!await playFor(tok, 20000)) return;
+  endTimed('🏂');
+  S.m = null;
+  await pausableSleep(tok, 1800);
 }
 
 const MODES = {
@@ -1787,8 +2089,10 @@ const MODES = {
   boxing: { round: boxRound, onPose: boxPose, draw: n => { boxDraw(n); drawBalloons(n); }, detectMs: 55 },
   keeper: { round: keeperRound, draw: keeperDraw, detectMs: 55 },
   laser: { round: laserRound, onPose: laserPose, draw: laserDraw, detectMs: 50 },
-  exercise: { round: exRound, onPose: exPose, draw: exDraw, detectMs: 70 },
-  run: { round: runRound, onPose: runPose, draw: runDraw, detectMs: 60 },
   keepup: { round: keepupRound, onPose: keepupPose, draw: keepupDraw, detectMs: 50 },
   airdraw: { round: airRound, onPose: airPose, draw: airDraw, detectMs: 50 },
+  catch: { round: catchRound, onPose: catchPose, draw: n => { catchDraw(n); drawBalloons(n); }, detectMs: 55 },
+  rhythm: { round: rhythmRound, onPose: rhythmPose, draw: rhythmDraw, detectMs: 70 },
+  volley: { round: volleyRound, onPose: volleyPose, draw: volleyDraw, detectMs: 50 },
+  ski: { round: skiRound, draw: skiDraw, detectMs: 70 },
 };
