@@ -53,6 +53,20 @@
     });
     return out;
   }
+  const usedText = new Set();
+  function textQ() {
+    const M = (window.PARTY_QUIZ || {}).mcq || {};
+    let all = [];
+    Object.keys(M).forEach(c => M[c].forEach(q => all.push({ c, q })));
+    if (!all.length) return null;
+    let fresh = all.filter(x => !usedText.has(x.q[0]));
+    if (!fresh.length) { usedText.clear(); fresh = all; }
+    const { c, q } = pick(fresh);
+    usedText.add(q[0]);
+    const opts = shuffle(q.slice(1, 5));
+    const ic = c.split(' ').pop();
+    return { text: q[0], cat: { icon: ic, short: c.replace(' ' + ic, ''), prompt: '' }, opts, correct: opts.indexOf(q[1]) };
+  }
   const quiz = {
     id: 'quiz', name: 'أسرع جواب', icon: '⚡', min: 1,
     rules: 'سؤال عالتلفزيون و4 أجوبة بموبايلك — الجواب الصح ياخذ 100 نقطة، والأسرع ياخذ لحد 100 زيادة',
@@ -60,6 +74,9 @@
       const TOTAL = 10, LIMIT = 15000;
       const S = { n: 0, ph: 'intro', q: null, ans: new Map(), t0: 0 };
       function makeQ(pool) {
+        // نص الأسئلة من بنك الاختيارات الجديد (بدون تكرار بنفس السهرة)
+        const T = textQ();
+        if (T && (Math.random() < 0.55 || !pool.length)) return T;
         const { cat, items } = pick(pool);
         const item = pick(items);
         const wrong = shuffle(items.filter(x => x.a !== item.a)).map(x => x.a).filter((a, i, arr) => arr.indexOf(a) === i).slice(0, 3);
@@ -72,7 +89,8 @@
         const top = el('div', 'pq-top');
         top.append(el('span', 'chip', `${cat.icon} ${cat.short || cat.name}`), el('span', 'pq-prompt', cat.prompt));
         const media = el('div', 'pq-media');
-        try { media.appendChild(window.Media.render(cat, item)); } catch (e) { /* ignore */ }
+        if (S.q.text) media.appendChild(el('div', 'text-q' + (S.q.text.length > 40 ? ' long' : ''), S.q.text));
+        else try { media.appendChild(window.Media.render(cat, item)); } catch (e) { /* ignore */ }
         const grid = el('div', 'pq-opts');
         opts.forEach((o, i) => {
           const d = el('div', 'pq-o o' + i);
@@ -97,7 +115,7 @@
         get _S() { return S; },     // للفحص
         async start() {
           const pool = quizPool();
-          if (!pool.length) { ctx.toast('ما لگيت أسئلة 😕'); ctx.end(); return; }
+          if (!pool.length && !window.PARTY_QUIZ) { ctx.toast('ما لگيت أسئلة 😕'); ctx.end(); return; }
           ctx.info('جاوبوا من موبايلاتكم');
           if (!await countdown(ctx)) return;
           uiTimer = setInterval(tickUi, 100);
@@ -707,4 +725,5 @@
   };
 
   window.PARTY_GAMES = { quiz, impostor, draw, race, cars };
+  window.PARTY_UTIL = { el, board, countdown, norm, shuffle, pick, SHAPES };
 })();

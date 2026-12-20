@@ -412,6 +412,154 @@
     },
   };
 
+  // ✅❌ صح لو خطأ
+  R.tf = {
+    key: v => String(v.n),
+    build(v, b) {
+      if (v.ph === 'q') {
+        const q = el('p', 'pl-q', v.q);
+        const row = el('div', 'pl-tf');
+        const yes = btn('tf-yes', '✅ صح', () => pickIt(true, yes));
+        const no = btn('tf-no', '❌ خطأ', () => pickIt(false, no));
+        function pickIt(val, x) { if (row.classList.contains('done')) return; act('ans', { v: val }); row.classList.add('done'); x.classList.add('picked'); }
+        row.append(yes, no);
+        b.append(el('p', 'pl-sub', `${v.n} — صح لو خطأ؟`), q, row);
+        return { update(v2) { if (v2.pick != null) { row.classList.add('done'); (v2.pick ? yes : no).classList.add('picked'); } } };
+      }
+      b.className += v.ok ? ' good' : ' badbg';
+      b.append(el('div', 'pl-big-emoji', v.ok ? '✅' : '❌'), el('p', 'pl-title', v.ok ? `صح! +${v.pts}` : (v.none ? 'ما لحگت 😅' : 'غلط 😬')),
+        el('p', 'muted', `الجواب: ${v.truth ? 'صح ✅' : 'خطأ ❌'}`));
+      if (v.streak >= 3) b.appendChild(el('p', 'pl-title', `🔥 ${v.streak} ورا بعض!`));
+      b.appendChild(el('p', 'pl-score', `نقاطك: ${v.g}`));
+      if (v.ok) { sfx.correct(); buzz(60); } else buzz([40, 60, 40]);
+    },
+  };
+
+  // 👉 منو بيناتنا
+  R.who = {
+    key: v => String(v.n),
+    build(v, b) {
+      if (v.ph === 'q') {
+        b.append(el('p', 'pl-q', v.q));
+        const list = el('div', 'pl-list');
+        const items = v.cands.map(c => {
+          const x = btn('cand', '', () => { if (list.classList.contains('done')) return; act('vote', { pid: c.pid }); list.classList.add('done'); x.classList.add('picked'); });
+          x.style.setProperty('--pc', c.color);
+          x.append(el('span', 'av', c.av), el('span', '', c.name));
+          x.dataset.pid = c.pid;
+          list.appendChild(x);
+          return x;
+        });
+        b.appendChild(list);
+        return { update(v2) { if (v2.voted) { list.classList.add('done'); items.forEach(x => x.classList.toggle('picked', x.dataset.pid === v2.voted)); } } };
+      }
+      b.className += v.ok ? ' good' : '';
+      b.append(el('div', 'pl-big-emoji', v.ok ? '🎯' : '🤷'), el('p', 'pl-title', v.ok ? `ويا الأغلبية! +${v.pts}` : 'رأيك غير عن الأغلبية'),
+        el('p', 'muted', v.got ? `إنت أخذت ${v.got} صوت 😄` : 'محد صوّت عليك'), el('p', 'pl-score', `نقاطك: ${v.g}`));
+      if (v.ok) { sfx.correct(); buzz(60); }
+    },
+  };
+
+  // 🔢 خمّن الرقم
+  R.num = {
+    key: v => String(v.n),
+    build(v, b) {
+      const fmt = n => Number(n).toLocaleString('en-US');
+      if (v.ph === 'q') {
+        const form = el('form', 'pl-guess');
+        const inp = el('input', 'pl-input num');
+        inp.type = 'number'; inp.inputMode = 'numeric'; inp.placeholder = 'رقمك…'; inp.autocomplete = 'off';
+        const send = el('button', 'pl-btn go', 'أرسل');
+        send.type = 'submit';
+        form.append(inp, send);
+        const sent = el('p', 'pl-title hidden');
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          const t = String(inp.value).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,\s]/g, '');
+          if (t === '' || !isFinite(+t)) { inp.classList.add('bad'); return; }
+          act('num', { v: +t }); buzz(20);
+        });
+        b.append(el('p', 'pl-q', v.q), form, sent);
+        if (v.unit) b.appendChild(el('p', 'muted', `الجواب بالـ: ${v.unit}`));
+        setTimeout(() => inp.focus(), 100);
+        return { update(v2) { if (v2.sent != null) { form.classList.add('hidden'); sent.classList.remove('hidden'); sent.textContent = `تخمينك: ${fmt(v2.sent)} ✓`; } } };
+      }
+      b.className += v.pts ? ' good' : '';
+      b.append(el('div', 'pl-big-emoji', v.pts >= 100 ? '🎯' : v.pts ? '👍' : '😅'), el('p', 'pl-title', `الجواب: ${fmt(v.truth)} ${v.unit}`),
+        el('p', 'muted', v.mine != null ? `إنت گلت: ${fmt(v.mine)}` : 'ما جاوبت'), el('p', 'pl-title', v.pts ? `+${v.pts}` : ''), el('p', 'pl-score', `نقاطك: ${v.g}`));
+      if (v.pts) { sfx.correct(); buzz(60); }
+    },
+  };
+
+  // 🔠 اسم حيوان نبات جماد
+  R.letters = {
+    key: v => String(v.r),
+    build(v, b) {
+      if (v.ph === 'fill') {
+        const head = el('div', 'pl-lt-head');
+        head.append(el('span', 'pl-lt-letter', v.letter), el('span', 'muted', 'اكتب كلمات تبدي بهالحرف'));
+        const stopMsg = el('p', 'pl-lt-stop hidden');
+        const form = el('div', 'pl-lt-form');
+        const inps = v.cats.map((c, i) => {
+          const row = el('label', 'pl-lt-row');
+          const inp = el('input', 'pl-input');
+          inp.maxLength = 30; inp.autocomplete = 'off'; inp.placeholder = c + '…';
+          inp.value = (v.mine && v.mine[i]) || '';
+          inp.addEventListener('input', () => { sendT && clearTimeout(sendT); sendT = setTimeout(sendAll, 250); });
+          inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); const n = inps[i + 1]; if (n) n.focus(); else inp.blur(); } });
+          row.append(el('span', 'c', c), inp);
+          form.appendChild(row);
+          return inp;
+        });
+        let sendT = 0;
+        const vals = () => inps.map(x => x.value.trim());
+        function sendAll() { sendT = 0; act('fill', { ans: vals() }); }
+        const stop = btn('go', '✋ ستوب! خلصت', () => {
+          if (vals().some(x => !x)) { sfx.skip(); stop.textContent = 'عبّي الخمسة أول 😅'; setTimeout(() => { stop.textContent = '✋ ستوب! خلصت'; }, 1500); return; }
+          act('stop', { ans: vals() });
+        });
+        b.append(head, stopMsg, form, stop);
+        return {
+          update(v2) {
+            if (v2.stopBy) { stopMsg.classList.remove('hidden'); stopMsg.textContent = `✋ ${v2.stopBy} داس ستوب — عندك 10 ثواني!`; stop.classList.add('hidden'); buzz(100); }
+          },
+          destroy() { if (sendT) { clearTimeout(sendT); sendAll(); } },
+        };
+      }
+      if (v.ph === 'review') {
+        b.append(el('p', 'pl-title', `راجع أجوبتهم 🧐 (حرف ${v.letter})`), el('p', 'muted', 'دوس على أي جواب غلط حتى تعلّمه ❌'));
+        const list = el('div', 'pl-lt-review');
+        const map = new Map();
+        v.items.forEach(it => {
+          const x = btn('lt-item', '', () => act('flag', { k: it.k }));
+          x.append(el('span', 'w', it.who), el('span', 'c', it.cat), el('b', '', it.a));
+          map.set(it.k, x);
+          list.appendChild(x);
+        });
+        if (!v.items.length) list.appendChild(el('p', 'muted', 'ماكو أجوبة تراجعها'));
+        const done = btn('go', 'تمام ✓', () => act('done'));
+        b.append(list, done);
+        return {
+          update(v2) {
+            v2.items.forEach(it => { const x = map.get(it.k); if (x) x.classList.toggle('flag', it.f); });
+            if (v2.done) { done.disabled = true; done.textContent = 'ننتظر الباقين… ⏳'; }
+          },
+        };
+      }
+      // النتيجة
+      const t = el('div', 'pl-lt-res');
+      v.cats.forEach((c, i) => {
+        const p = v.pts[i] || 0;
+        const r = el('div', 'row ' + (p === 10 ? 'u' : p === 5 ? 'd' : 'x'));
+        r.append(el('span', 'c', c), el('span', 'a', (v.mine[i] || '').trim() || '—'), el('b', '', p ? '+' + p : '0'));
+        t.appendChild(r);
+      });
+      const sum = v.pts.reduce((s, x) => s + x, 0);
+      b.append(el('p', 'pl-title', `حرف ${v.letter}: +${sum}`), t, el('p', 'pl-score', `نقاطك: ${v.g}`));
+      if (sum) sfx.correct();
+    },
+  };
+
   // إذا داخل من قبل بنفس الغرفة، ندخل مباشرة
   if (me.name && room && sessionStorage.getItem('st-party-joined') === room) $('#pl-enter').click();
 

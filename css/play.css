@@ -94,3 +94,26 @@ body.play { --pc: #2dd4bf; background: radial-gradient(ellipse at 50% 0%, #0f2f3
 .v-lobby .pl-games { grid-template-columns: repeat(3, 1fr); }
 .v-lobby .pl-btn.game { padding: 8px 4px; font-size: 14px; }
 .v-lobby .pl-btn.game .ic { font-size: 28px; }
+
+/* صح لو خطأ / منو / رقم / حروف */
+.pl-q { font-size: 21px; font-weight: 800; text-align: center; line-height: 1.5; }
+.pl-tf { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pl-btn.tf-yes, .pl-btn.tf-no { min-height: 34vh; font-size: 26px; color: #fff; border: none; }
+.pl-btn.tf-yes { background: #16a34a; } .pl-btn.tf-no { background: #e11d48; }
+.pl-tf.done .pl-btn { opacity: .3; } .pl-tf.done .pl-btn.picked { opacity: 1; box-shadow: 0 0 0 4px #fff; }
+.pl-input.num { font-size: 26px; direction: ltr; }
+.pl-lt-head { display: flex; align-items: center; gap: 12px; justify-content: center; }
+.pl-lt-letter { font-size: 54px; font-weight: 900; color: #facc15; line-height: 1; }
+.pl-lt-stop { background: #7f1d1d; color: #fff; padding: 8px 12px; border-radius: 12px; text-align: center; font-weight: 800; animation: pop .3s; }
+.pl-lt-form { display: flex; flex-direction: column; gap: 8px; }
+.pl-lt-row { display: flex; align-items: center; gap: 8px; }
+.pl-lt-row .c { min-width: 54px; font-weight: 800; color: var(--muted); }
+.pl-lt-row .pl-input { padding: 10px 12px; font-size: 19px; }
+.pl-lt-review { display: flex; flex-direction: column; gap: 6px; }
+.pl-btn.lt-item { justify-content: space-between; font-size: 16px; padding: 10px 12px; gap: 8px; }
+.pl-btn.lt-item .w { opacity: .7; } .pl-btn.lt-item .c { color: var(--muted); } .pl-btn.lt-item b { font-size: 19px; }
+.pl-btn.lt-item.flag { background: #7f1d1d; text-decoration: line-through; }
+.pl-lt-res { display: flex; flex-direction: column; gap: 6px; }
+.pl-lt-res .row { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--card); }
+.pl-lt-res .row .c { min-width: 54px; color: var(--muted); font-weight: 800; } .pl-lt-res .row .a { flex: 1; font-weight: 800; }
+.pl-lt-res .row.u { background: #15803d; } .pl-lt-res .row.d { background: #a16207; } .pl-lt-res .row.x { opacity: .5; }
