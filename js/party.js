@@ -132,7 +132,7 @@
       b.innerHTML = '<span class="ic"></span><span class="nm"></span><span class="mn"></span>';
       b.querySelector('.ic').textContent = g.icon;
       b.querySelector('.nm').textContent = g.name;
-      b.querySelector('.mn').textContent = g.min > 1 ? `${g.min}+ لاعبين` : 'من لاعب واحد';
+      b.querySelector('.mn').textContent = g.min > 1 ? `${g.min}+ لاعبين` : '1+ لاعب';
       b.addEventListener('click', () => { sfx.click(); P.game = g.id; renderGames(); push(); });
       box.appendChild(b);
     });

@@ -377,38 +377,7 @@
     build(v, b) {
       if (!v.alive) { b.append(el('div', 'pl-big-emoji', '💥'), el('p', 'pl-title', 'طلعت برا! 😵'), el('p', 'muted', 'تفرّج على الباقين')); buzz([80, 50, 80]); return; }
       b.appendChild(el('p', 'pl-sub', v.ph === 'ready' ? 'استعد… 🚦' : 'سوق! ادفعهم برا الحلبة 💪'));
-      const pad = el('div', 'pl-joy');
-      const knob = el('div', 'knob');
-      pad.appendChild(knob);
-      const boost = btn('boost', '🚀 تيربو', () => {
-        if (boost.disabled) return;
-        act('boost'); buzz(40);
-        boost.disabled = true;
-        setTimeout(() => { boost.disabled = false; }, 2600);
-      });
-      b.append(pad, boost);
-      let jx = 0, jy = 0, sx = 0, sy = 0, dirty = false, active = null;
-      function setFrom(e) {
-        const r = pad.getBoundingClientRect();
-        let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
-        const d = Math.hypot(x, y);
-        if (d > 1) { x /= d; y /= d; }
-        jx = x; jy = y; dirty = true;
-        knob.style.transform = `translate(${x * r.width * 0.36}px, ${y * r.height * 0.36}px)`;
-      }
-      pad.addEventListener('pointerdown', e => { e.preventDefault(); active = e.pointerId; pad.setPointerCapture(e.pointerId); setFrom(e); });
-      pad.addEventListener('pointermove', e => { if (e.pointerId === active) setFrom(e); });
-      const rel = e => { if (e.pointerId !== active) return; active = null; jx = 0; jy = 0; dirty = true; knob.style.transform = ''; };
-      pad.addEventListener('pointerup', rel);
-      pad.addEventListener('pointercancel', rel);
-      const timer = setInterval(() => {
-        if (!dirty && !(jx || jy)) return;
-        if (dirty || Math.abs(jx - sx) + Math.abs(jy - sy) > 0.02 || jx || jy) {
-          act('joy', { x: Math.round(jx * 100) / 100, y: Math.round(jy * 100) / 100 });
-          sx = jx; sy = jy; dirty = false;
-        }
-      }, 66);
-      return { destroy() { clearInterval(timer); } };
+      return joyPad(b);
     },
   };
 
@@ -557,6 +526,174 @@
       const sum = v.pts.reduce((s, x) => s + x, 0);
       b.append(el('p', 'pl-title', `حرف ${v.letter}: +${sum}`), t, el('p', 'pl-score', `نقاطك: ${v.g}`));
       if (sum) sfx.correct();
+    },
+  };
+
+  function joyPad(b) {
+    const pad = el('div', 'pl-joy');
+    const knob = el('div', 'knob');
+    pad.appendChild(knob);
+    const boost = btn('boost', '🚀 تيربو', () => {
+      if (boost.disabled) return;
+      act('boost'); buzz(40);
+      boost.disabled = true;
+      setTimeout(() => { boost.disabled = false; }, 2600);
+    });
+    b.append(pad, boost);
+    let jx = 0, jy = 0, sx = 0, sy = 0, dirty = false, active = null;
+    function setFrom(e) {
+      const r = pad.getBoundingClientRect();
+      let x = (e.clientX - r.left - r.width / 2) / (r.width / 2), y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+      const d = Math.hypot(x, y);
+      if (d > 1) { x /= d; y /= d; }
+      jx = x; jy = y; dirty = true;
+      knob.style.transform = `translate(${x * r.width * 0.36}px, ${y * r.height * 0.36}px)`;
+    }
+    pad.addEventListener('pointerdown', e => { e.preventDefault(); active = e.pointerId; pad.setPointerCapture(e.pointerId); setFrom(e); });
+    pad.addEventListener('pointermove', e => { if (e.pointerId === active) setFrom(e); });
+    const rel = e => { if (e.pointerId !== active) return; active = null; jx = 0; jy = 0; dirty = true; knob.style.transform = ''; };
+    pad.addEventListener('pointerup', rel);
+    pad.addEventListener('pointercancel', rel);
+    const timer = setInterval(() => {
+      if (!dirty && !(jx || jy)) return;
+      if (dirty || Math.abs(jx - sx) + Math.abs(jy - sy) > 0.02 || jx || jy) {
+        act('joy', { x: Math.round(jx * 100) / 100, y: Math.round(jy * 100) / 100 });
+        sx = jx; sy = jy; dirty = false;
+      }
+    }, 66);
+    return { destroy() { clearInterval(timer); act('joy', { x: 0, y: 0 }); } };
+  }
+
+  // قائمة أسماء للاختيار
+  function peopleList(cands, onPick, many) {
+    const list = el('div', 'pl-list'), map = new Map();
+    cands.forEach(c => {
+      const x = btn('cand', '', () => { if (!many && list.classList.contains('done')) return; onPick(c.pid); });
+      if (c.color) x.style.setProperty('--pc', c.color);
+      x.append(el('span', 'av', c.av), el('span', '', c.name));
+      map.set(c.pid, x); list.appendChild(x);
+    });
+    return { list, mark(id) { if (!id) return; if (!many) list.classList.add('done'); map.forEach((x, k) => x.classList.toggle('picked', k === id)); } };
+  }
+
+  // 🎨 حرب المناطق
+  R.zones = {
+    build(v, b) { b.appendChild(el('p', 'pl-sub', v.ph === 'ready' ? 'هذا لونك — استعد 🚦' : 'لوّن أكبر مساحة! 🎨')); return joyPad(b); },
+  };
+
+  // 🤥 الچذّاب
+  R.bluff = {
+    key: v => String(v.n),
+    build(v, b) {
+      if (v.ph === 'write') {
+        const form = el('form', 'pl-guess'), inp = el('input', 'pl-input'), send = el('button', 'pl-btn go', 'أرسل'), note = el('p', 'pl-title hidden');
+        inp.maxLength = 40; inp.autocomplete = 'off'; inp.placeholder = 'چذبتك المقنعة…'; send.type = 'submit';
+        form.append(inp, send);
+        form.addEventListener('submit', e => { e.preventDefault(); const t = inp.value.trim(); if (t) { act('lie', { t }); buzz(20); } });
+        b.append(el('p', 'pl-q', v.q), el('p', 'muted', 'اكتب جواب چذب بس يبين حقيقي 🤥'), form, note);
+        let bad = 0;
+        return { update(v2) {
+          if (v2.sent) { form.classList.add('hidden'); note.classList.remove('hidden'); note.textContent = `چذبتك: ${v2.sent} ✓`; }
+          else if (v2.bad > bad) { bad = v2.bad; note.classList.remove('hidden'); note.textContent = '😮 هذا الجواب الصح! اكتب چذبة غيره'; inp.value = ''; buzz([60, 40, 60]); }
+        } };
+      }
+      if (v.ph === 'vote') {
+        const list = el('div', 'pl-list');
+        const xs = v.opts.map((o, i) => { const x = btn('cand', o.mine ? `${o.t} (چذبتك)` : o.t, () => { if (!list.classList.contains('done')) act('vote', { i }); }); x.disabled = o.mine; list.appendChild(x); return x; });
+        b.append(el('p', 'pl-q', v.q), el('p', 'muted', 'يا جواب هو الصح؟ 🤔'), list);
+        return { update(v2) { if (v2.pick != null) { list.classList.add('done'); xs[v2.pick].classList.add('picked'); } } };
+      }
+      b.className += v.ok ? ' good' : ' badbg';
+      b.append(el('div', 'pl-big-emoji', v.ok ? '🕵️' : v.none ? '😴' : '🤦'), el('p', 'pl-title', v.ok ? 'عرفت الصح!' : v.none ? 'ما اخترت' : 'انخدعت! 😂'), el('p', 'muted', `الصح: ${v.truth}`));
+      if (v.fooled) b.appendChild(el('p', 'pl-title', `😈 خدعت ${v.fooled}!`));
+      b.append(el('p', 'pl-title', v.pts ? `+${v.pts}` : ''), el('p', 'pl-score', `نقاطك: ${v.g}`));
+      if (v.pts) { sfx.correct(); buzz(60); }
+    },
+  };
+
+  // 🌙 المافيا
+  function roleCard(v) {
+    const card = el('div', 'pl-secret'), inner = el('div', 'inner');
+    inner.append(el('div', 'big', `${v.ic} ${v.rn}`), el('div', '', v.tip));
+    if (v.mates && v.mates.length) inner.appendChild(el('div', '', `ربعك: ${v.mates.join('، ')}`));
+    if (v.known) inner.appendChild(el('div', '', `كشفت: ${v.known}`));
+    card.append(el('div', 'face', '👆 اضغط وخلّي إصبعك حتى تشوف دورك'), inner);
+    card.addEventListener('pointerdown', e => { e.preventDefault(); card.classList.add('open'); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => card.addEventListener(t, () => card.classList.remove('open')));
+    card.addEventListener('contextmenu', e => e.preventDefault());
+    return card;
+  }
+  R.mafia = {
+    key: v => `${v.day || ''}:${v.news || ''}`,
+    build(v, b) {
+      if (v.ph === 'dead') { b.append(el('div', 'pl-big-emoji', '👻'), el('p', 'pl-title', 'طلعت من اللعبة'), el('p', 'muted', 'تفرّج، بس لا تحچي ولا تكشف أحد 🤫')); return; }
+      if (v.ph === 'role') {
+        const ok = btn('go', 'شفتها ✓', () => act('seen'));
+        b.append(el('p', 'pl-sub', 'خبّي الشاشة عن اللي يمك 🤫'), roleCard(v), ok);
+        return { update(v2) { if (v2.seen) { ok.disabled = true; ok.textContent = 'ننتظر الباقين… ⏳'; } } };
+      }
+      if (v.ph === 'night') {
+        // كل الشاشات تتشابه حتى محد ينكشف من شاشته
+        const p = peopleList(v.cands, pid => act('pick', { pid }), v.role === 'mafia'), info = el('p', 'pl-title');
+        b.append(el('p', 'pl-sub', '🌙 خبّي شاشتك'), el('p', 'pl-q', v.ask), p.list, info);
+        buzz(60);
+        return { update(v2) { p.mark(v2.pick); info.textContent = v2.found || v2.team.join(' • ') || (v2.pick ? 'تم ✓' : ''); } };
+      }
+      if (v.ph === 'vote') {
+        const p = peopleList(v.cands.concat([{ pid: 'skip', name: 'محد (تخطي)', av: '🤷' }]), pid => act('pick', { pid }));
+        b.append(el('p', 'pl-title', '🗳️ منو يطلع؟'), p.list);
+        buzz(80);
+        return { update(v2) { p.mark(v2.pick); } };
+      }
+      if (v.ph === 'over') {
+        b.className += v.won ? ' good' : ' badbg';
+        b.append(el('div', 'pl-big-emoji', v.won ? '🎉' : '😔'), el('p', 'pl-title', v.won ? 'فريقك فاز!' : 'فريقك خسر'), el('p', 'muted', `چنت ${v.rn} ${v.ic}`), el('p', 'pl-score', `نقاطك: ${v.g}`));
+        return;
+      }
+      b.append(el('p', 'pl-title', v.ph === 'talk' ? '🗣️ ناقشوا: منو المافيا؟' : v.news), roleCard(v));
+      if (v.ph !== 'talk') return;
+      const go = btn('ghost', 'خلّصت نقاش — للتصويت 🗳️', () => act('ready'));
+      b.appendChild(go);
+      return { update(v2) { if (v2.ready) { go.disabled = true; go.textContent = 'ننتظر الباقين… ⏳'; } } };
+    },
+  };
+
+  // ⚡ ردة الفعل (الوقت ينحسب هنا بالموبايل)
+  R.react = {
+    key: v => String(v.n),
+    build(v, b) {
+      if (v.ph === 'pre') { b.append(el('div', 'pl-big-emoji', '⚡'), el('p', 'pl-title', v.title), el('p', 'muted', v.hint)); return; }
+      if (v.ph === 'r') {
+        b.className += v.ok ? ' good' : ' badbg';
+        b.append(el('div', 'pl-big-emoji', v.ok ? '✅' : '❌'), el('p', 'pl-title', v.pts ? `+${v.pts}` : v.none ? 'ما لحگت 😅' : 'راحت عليك 😬'));
+        if (v.ms) b.appendChild(el('p', 'muted', `${(v.ms / 1000).toFixed(2)} ثانية`));
+        b.appendChild(el('p', 'pl-score', `نقاطك: ${v.g}`));
+        return;
+      }
+      let t0 = performance.now(), sent = false, timer = 0;
+      requestAnimationFrame(() => { t0 = performance.now(); });
+      const hit = extra => { if (sent) return; sent = true; act('hit', Object.assign({ n: v.n, ms: Math.round(performance.now() - t0) }, extra)); };
+      const st = el('p', 'pl-title');
+      const tap = (cls, text, on) => { const x = el('button', 'pl-btn rx-btn ' + cls, text); x.addEventListener('pointerdown', e => { e.preventDefault(); sfx.unlock(); buzz(15); on(x); }); return x; };
+      b.appendChild(el('p', 'pl-sub', v.title));
+      if (v.k === 'green') b.appendChild(tap(v.ph === 'go' ? 'on' : 'off', v.ph === 'go' ? 'اضغط!' : 'انتظر…', () => hit(v.ph === 'red' ? { early: true } : {})));
+      else if (v.k === 'dont') b.appendChild(tap('off', 'اضغطني 😈', () => hit()));
+      else if (v.k === 'taps') {
+        let c = 0, lastT = 0;
+        const send = () => { if (!sent) { sent = true; act('hit', { n: v.n, c, ms: Math.round(lastT - t0) }); } };
+        // نرسل بعد ما يوگف ضغط، أو قبل ما يخلص الوقت
+        b.appendChild(tap('tap', '0', x => { if (sent) return; c++; lastT = performance.now(); x.textContent = c; clearTimeout(timer); timer = setTimeout(send, Math.max(0, Math.min(700, 5700 - (lastT - t0)))); }));
+      } else {
+        if (v.word) { const w = el('div', 'rx-word', v.word); if (v.ink) w.style.color = v.ink; if (v.style === 'num') w.dir = 'ltr'; b.appendChild(w); }
+        const grid = el('div', 'rx-grid ' + v.style);
+        v.opts.forEach((o, i) => { const x = tap('opt', o.t, y => { if (sent) return; y.classList.add('picked'); grid.classList.add('done'); hit({ i }); }); if (o.c) x.style.background = o.c; grid.appendChild(x); });
+        b.appendChild(grid);
+      }
+      b.appendChild(st);
+      return {
+        update(v2) { if (v2.done) { sent = true; b.classList.add('rx-done'); st.textContent = v2.ok ? 'تم ✓' : v2.why || 'غلط 😬'; } },
+        destroy() { clearTimeout(timer); },
+      };
     },
   };
 
