@@ -5,19 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <title>ألعاب الحركة — بكاميرا الموبايل</title>
   <meta name="theme-color" content="#0b1020">
-  <link rel="stylesheet" href="css/fonts.css?v=202612202256">
-  <link rel="stylesheet" href="css/style.css?v=202612202256">
-  <link rel="stylesheet" href="css/dodge.css?v=202612202256">
+  <link rel="stylesheet" href="css/fonts.css?v=202612252131">
+  <link rel="stylesheet" href="css/style.css?v=202612252131">
+  <link rel="stylesheet" href="css/dodge.css?v=202612252131">
 </head>
 <body class="tv dodge">
   <div class="glow"></div>
+  <canvas id="menu-cam"></canvas>
   <button class="mute-btn" id="btn-mute" title="الصوت">🔊</button>
 
   <!-- البداية: نختار اللعبة -->
   <section id="d-title" class="screen active">
     <div class="center-col">
       <h1 class="logo dodge-logo">ألعاب الحركة <span class="x">🏃</span></h1>
-      <span class="chip gold">بكاميرا الموبايل — اختاروا اللعبة 👇</span>
+      <button class="btn primary" id="btn-cam">🖐️ شغّل الكاميرا واختار بإيدك</button>
       <div class="cat-grid d-modes" id="d-modes"></div>
       <div class="btn-row small">
         <button class="btn ghost" data-go="d-howto">طريقة اللعب</button>
@@ -37,6 +38,8 @@
         <li>افتحوا الصفحة <b>بالموبايل</b> وسندوه <b>بالعرض</b> گدامكم (على بعد 2–3 متر)، وسوّوا <b>مشاركة الشاشة</b> للتلفزيون (Smart View).</li>
         <li>كل لاعب يوگف <b>بصفحته</b>: الأول عاليسار، والثاني عاليمين… ولازم الكاميرا تشوف جسمكم كله.</li>
         <li>بدون ما تمشون للموبايل: <b>ارفعوا إيديكم الثنتين فوق راسكم</b> حتى تبدون اللعبة أو تعيدونها.</li>
+        <li><b>إيدك هي الماوس 🖐️:</b> من الصفحة الأولى دوسوا «شغّل الكاميرا»، وبعدها <b>ارفع إيدك وأشّر</b> على أي زر، و<b>ثبّتها</b> لحد ما تكتمل الدائرة.</li>
+        <li><b>إيقاف:</b> وقت اللعب صلّبوا إيديكم ✖ گدام صدركم ثانية وحدة، تطلع قائمة «نكمل / لعبة ثانية».</li>
         <li><b>تفاداها ✖:</b> بالصفر تنلقط صورة، بعّدوا أجسامكم عن مربعات الـ✖.</li>
         <li><b>فقّع البالونات 🎈:</b> فقّعوا البالونات بإيديكم. الذهبي +30، و<b>القنبلة 💣 −20</b> لا تلمسوها!</li>
         <li><b>الجدار 🧱:</b> جدار جاي عليكم بيه فتحة على شكل وضعية، سوّوا نفس الشكل قبل ما يوصل.</li>
@@ -52,6 +55,10 @@
         <li><b>رقصة الإيقاع 💃:</b> كروت حركات تمشي ويا الموسيقى، سوّوا الحركة لما توصل الدائرة الصفرة بالضبط.</li>
         <li><b>الكرة الطائرة 🏐:</b> اللي عاليسار فريق واللي عاليمين فريق، ضربوا الكرة فوگ الشبكة، واللي توگع بصفحته يخسر النقطة.</li>
         <li><b>المتزلج 🏂:</b> متزلجك يمشي ويا جسمك يمين ويسار: اجمع 🪙 وتفادى 🪨🌲⛄.</li>
+        <li><b>القنبلة الموقوتة 💣:</b> إذا القنبلة فوق راسك المس 👋 حتى تمررها. اللي تنفجر عنده −20 والباقين +30.</li>
+        <li><b>ركّب الكلمة 🔤:</b> شوف الصورة والمس حروف الكلمة بالترتيب. الأسرع ياخذ أكثر.</li>
+        <li><b>عدّ بسرعة 🔢:</b> عدّ الأشياء المطلوبة، وبعدين ثبّت إيدك على الرقم الصح.</li>
+        <li><b>المراية المجنونة 🪞:</b> قبعات ونظارات وروس چبيرة، ارفع إيدك حتى يتغير شكلك. بدون نقاط.</li>
         <li><b>خلطة عشوائية 🎲:</b> كل جولة لعبة مختلفة من كل هذني، وما تعرفون شنو الجاية!</li>
       </ol>
       <button class="btn primary" data-go="d-title">رجوع</button>
@@ -69,11 +76,12 @@
         <div class="setting"><span>عدد الجولات</span><div class="seg" data-key="rounds"><button data-v="5">5</button><button data-v="8">8</button><button data-v="12">12</button></div></div>
         <div class="setting"><span>سرعة العد ⏱️</span><div class="seg" data-key="speed"><button data-v="slow">هادئ</button><button data-v="normal">عادي</button><button data-v="fast">سريع</button></div></div>
         <div class="setting"><span>الكاميرا 📷</span><div class="seg" data-key="cam"><button data-v="user">الأمامية</button><button data-v="environment">الخلفية</button></div></div>
+        <div class="setting"><span>إذا يمينك طلع يسار 🔄</span><div class="seg" data-key="flip"><button data-v="no">عادي</button><button data-v="yes">اقلب الصورة</button></div></div>
       </div>
       <p class="muted small" id="d-load-note"></p>
       <div class="btn-row">
         <button class="btn ghost" data-go="d-title">رجوع</button>
-        <button class="btn primary" id="btn-setup-next">شغّل الكاميرا</button>
+        <button class="btn primary" id="btn-setup-next">يلا نلعب ▶</button>
       </div>
     </div>
   </section>
@@ -92,6 +100,7 @@
     <footer class="d-ctrl">
       <button class="btn ghost" id="btn-go">▶ يلا</button>
       <button class="btn ghost" id="btn-pause">⏸</button>
+      <button class="btn ghost" id="btn-flip">🔄 اقلب الصورة</button>
       <button class="btn ghost" id="btn-exit">✕ طلعة</button>
     </footer>
     <div id="overlay" class="overlay">
@@ -104,10 +113,11 @@
     </div>
   </section>
 
+  <div id="hand"><i></i><b>🖐️</b></div>
   <div class="toast" id="toast"></div>
   <video id="cam" playsinline muted autoplay></video>
 
-  <script src="js/common.js?v=202612202256"></script>
-  <script type="module" src="js/dodge.js?v=202612202256"></script>
+  <script src="js/common.js?v=202612252131"></script>
+  <script type="module" src="js/dodge.js?v=202612252131"></script>
 </body>
 </html>

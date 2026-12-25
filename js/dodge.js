@@ -14,7 +14,7 @@ const COVER_HIT = 0.06;            // إذا الجسم غطى 6% من المر�
 const KEY_POINTS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
 
 const S = {
-  settings: { players: 2, rounds: 8, speed: 'normal', cam: 'user', mode: 'dodge' },
+  settings: { players: 2, rounds: 8, speed: 'normal', cam: 'user', mode: 'dodge', flip: 'no' },
   names: ['', '', '', ''],
   players: [], round: 0, phase: 'setup', paused: false,
   boxes: [], boxesAt: 0, mirror: true,
@@ -24,7 +24,7 @@ const S = {
   hist: [], bal: null, simon: null, freeze: null, m: null, curMode: null,
 };
 window.__DODGE = S;
-window.__dodgeTest = () => ({ trackBodies, liveFromTrack });
+window.__dodgeTest = () => ({ trackBodies, liveFromTrack, crossed });
 try { Object.assign(S.settings, JSON.parse(localStorage.getItem('st-dodge') || '{}').settings || {}); } catch (e) { /* ignore */ }
 try { S.names = JSON.parse(localStorage.getItem('st-dodge') || '{}').names || S.names; } catch (e) { /* ignore */ }
 const save = () => { try { localStorage.setItem('st-dodge', JSON.stringify({ settings: S.settings, names: S.names })); } catch (e) { /* ignore */ } };
@@ -49,6 +49,10 @@ const MODE_INFO = {
   catch: { icon: '🧺', name: 'الصيّاد', rule: 'الزموا الحلويات بإيديكم وابتعدوا عن الخايسة' },
   rhythm: { icon: '💃', name: 'رقصة الإيقاع', rule: 'سوّوا الحركة بوقتها ويا الموسيقى بالضبط' },
   volley: { icon: '🏐', name: 'الكرة الطائرة', rule: 'يسار ضد يمين — ضربوا الكرة لصفحة الثانية' },
+  bomb: { icon: '💣', name: 'القنبلة الموقوتة', rule: 'القنبلة فوق راسك؟ المس 👋 بسرعة حتى تمررها لغيرك قبل ما تنفجر!' },
+  spell: { icon: '🔤', name: 'ركّب الكلمة', rule: 'شوفوا الصورة، والمسوا الحروف بالترتيب الصح' },
+  count: { icon: '🔢', name: 'عدّ بسرعة', rule: 'عدّوا الأشياء المطلوبة، وبعدين المسوا الرقم الصح' },
+  mirror: { icon: '🪞', name: 'المراية المجنونة', rule: 'قبعات ونظارات وروس چبيرة — ارفع إيد وحدة فوق راسك حتى يتغير شكلك. للضحك، بدون نقاط' },
   ski: { icon: '🏂', name: 'المتزلج', rule: 'تحركوا يمين ويسار، اجمعوا الذهب وتفادوا الصخور' },
 };
 (function renderModes() {
@@ -118,9 +122,20 @@ $$('.seg[data-key]').forEach(seg => seg.querySelectorAll('button').forEach(b => 
   sfx.click(); S.settings[seg.dataset.key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; markSeg(seg, b.dataset.v);
 })));
 $('#btn-setup-next').addEventListener('click', startCamera);
+$('.seg[data-key="cam"]').addEventListener('click', () => { if (stream) openCamera().catch(camError); });
+$('.seg[data-key="flip"]').addEventListener('click', applyMirror);
 
 // ---------- كاشف الجسم ----------
-let landmarker = null, loading = null, lastTs = 0;
+let landmarker = null, loading = null, lastTs = 0, tuning = false;
+// قناع الجسم ثقيل ونحتاجه بس بـ«تفاداها»، فنشغّله وقت الحاجة. ولاعب زيادة حتى المتفرج ما ياخذ مكان لاعب
+let tuned = { numPoses: 3, outputSegmentationMasks: false };
+async function tune(masks, poses) {
+  if (!landmarker || (tuned.numPoses === poses && tuned.outputSegmentationMasks === masks)) return;
+  tuning = true;
+  try { tuned = { numPoses: poses, outputSegmentationMasks: masks }; await landmarker.setOptions(tuned); }
+  catch (e) { console.warn(e); }
+  finally { tuning = false; }
+}
 function loadModel() {
   if (landmarker) return Promise.resolve(landmarker);
   if (loading) return loading;
@@ -130,7 +145,7 @@ function loadModel() {
     const fs = await FilesetResolver.forVisionTasks(base + 'wasm');
     const opts = delegate => ({
       baseOptions: { modelAssetPath: base + 'pose_landmarker_lite.task', delegate },
-      runningMode: 'VIDEO', numPoses: 5, outputSegmentationMasks: true,
+      runningMode: 'VIDEO', numPoses: tuned.numPoses, outputSegmentationMasks: tuned.outputSegmentationMasks,
       minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
     });
     try { landmarker = await PoseLandmarker.createFromOptions(fs, opts('GPU')); }
@@ -146,7 +161,8 @@ function loadModel() {
 }
 function detect(cb) {
   const v = $('#cam');
-  if (!landmarker || v.readyState < 2) return false;
+  if (!landmarker || tuning || v.readyState < 2) return false;
+  if (window.__dodgeFake) { cb(window.__dodgeFake()); return true; }      // للفحص
   let ts = performance.now();
   if (ts <= lastTs) ts = lastTs + 1;
   lastTs = ts;
@@ -156,50 +172,95 @@ function detect(cb) {
 
 // ---------- الكاميرا ----------
 let stream = null, wakeLock = null;
+let opening = null;
+// يفتح الكاميرا والكاشف ويخليهم شغالين (بالقائمة وباللعب)
+function openCamera() {
+  if (opening) return opening.then(() => openCamera());
+  opening = (async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
+    save();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+    let st;
+    try {
+      st = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: S.settings.cam, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      });
+    } catch (e) {
+      if (e && e.name === 'NotAllowedError') throw e;
+      st = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });   // أي كاميرا موجودة
+    }
+    const v = $('#cam');
+    v.srcObject = st;
+    await v.play();
+    if (!v.videoWidth) await new Promise(r => v.addEventListener('loadedmetadata', r, { once: true }));
+    stream = st;
+    st.camKind = S.settings.cam;
+    applyMirror();
+    await loadModel();
+    try { if (!wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ }
+    document.body.classList.add('cam-on');
+    loop();
+  })().finally(() => { opening = null; setCamBtn(); });
+  return opening;
+}
+function camError(e) {
+  console.warn(e);
+  if (stream) stopCamera();
+  setCamBtn();
+  toast(e && e.name === 'NotAllowedError' ? 'لازم تسمح للكاميرا حتى نلعب 📷' : 'ما گدرت أشغّل الكاميرا 😕', 3500);
+}
+// الشاشة لازم تكون مراية بالكاميرتين: اللاعب يباوع عالتلفزيون، فإذا راح يمين لازم صورته تروح يمين
+function applyMirror() {
+  S.mirror = S.settings.flip !== 'yes';
+  S.track = null; S.live = []; S.hist = []; disp = [];
+  hand.lock = null;
+}
+async function wideScreen() {      // تحتاج لمسة حقيقية، فإذا اختار بإيده ما يصير شي
+  try { if (!document.fullscreenElement) await document.documentElement.requestFullscreen(); } catch (e) { /* ignore */ }
+  try { await screen.orientation.lock('landscape'); } catch (e) { /* ignore */ }
+}
+function setCamBtn() { $('#btn-cam').textContent = stream ? '📷 طفّي الكاميرا' : '🖐️ شغّل الكاميرا واختار بإيدك'; $('#btn-cam').classList.toggle('primary', !stream); $('#btn-cam').classList.toggle('ghost', !!stream); }
+$('#btn-cam').addEventListener('click', async () => {
+  sfx.unlock(); sfx.click();
+  if (stream) { stopCamera(); setCamBtn(); return; }
+  const btn = $('#btn-cam');
+  btn.disabled = true; btn.textContent = 'لحظة، ديجهز…';
+  wideScreen();
+  try { await openCamera(); toast('ارفع إيدك وأشّر على اللعبة، وثبّتها حتى تنختار 🖐️', 5000); }
+  catch (e) { camError(e); }
+  finally { btn.disabled = false; setCamBtn(); }
+});
 async function startCamera() {
   sfx.unlock(); sfx.click(); save();
   const btn = $('#btn-setup-next');
   btn.disabled = true; btn.textContent = 'لحظة…';
+  wideScreen();
   try {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('nocam');
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { facingMode: S.settings.cam, width: { ideal: 1280 }, height: { ideal: 720 } },
-      });
-    } catch (e) {
-      if (e && e.name === 'NotAllowedError') throw e;
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });   // أي كاميرا موجودة
-    }
-    const v = $('#cam');
-    v.srcObject = stream;
-    await v.play();
-    await new Promise(r => (v.videoWidth ? r() : v.addEventListener('loadedmetadata', r, { once: true })));
-    await loadModel();
-    S.mirror = S.settings.cam === 'user';
-    try { await document.documentElement.requestFullscreen(); } catch (e) { /* ignore */ }
-    try { await screen.orientation.lock('landscape'); } catch (e) { /* ignore */ }
-    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ }
+    if (opening) await opening;
+    if (!stream || !landmarker) await openCamera();
     show('d-game');
     resize();
     newGame();
-    loop();
-  } catch (e) {
-    console.warn(e);
-    toast(e && e.name === 'NotAllowedError' ? 'لازم تسمح للكاميرا حتى نلعب 📷' : 'ما گدرت أشغّل الكاميرا 😕', 3500);
-  } finally {
-    btn.disabled = false; btn.textContent = 'شغّل الكاميرا';
-  }
+  } catch (e) { camError(e); }
+  finally { btn.disabled = false; btn.textContent = 'يلا نلعب ▶'; }
 }
 function stopCamera() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
+  cancelAnimationFrame(raf);
+  document.body.classList.remove('cam-on');
+  hideHand();
   if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
   try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* ignore */ }
 }
 document.addEventListener('visibilitychange', async () => {
-  if (document.visibilityState === 'visible' && stream && !wakeLock) {
+  if (document.visibilityState !== 'visible') return;
+  // بعض الموبايلات تطفي الكاميرا لما نطلع من الصفحة، فنرجع نفتحها
+  if (stream && !stream.getVideoTracks().some(t => t.readyState === 'live')) { openCamera().catch(camError); return; }
+  if (stream) $('#cam').play().catch(() => {});
+  if (stream && (!wakeLock || wakeLock.released)) {
     try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ }
   }
 });
@@ -318,16 +379,16 @@ function cleanBodies(bodies) {
   });
   return out;
 }
+const euro = (speed, dt, min, beta) => 1 / (1 + 1 / (2 * Math.PI * (min + beta * speed) * dt));
 function smooth(prev, b, now) {
   if (!prev || now - prev.seen > 300) return b;
-  const a = 0.62;          // كم نصدّق الفريم الجديد
+  // تنعيم حسب السرعة: إذا الإيد ثابتة نشيل الرجفة، وإذا سريعة نلحگها بدون تأخير
+  const dt = Math.max(0.01, (now - prev.seen) / 1000);
   b.pts = b.pts.map((p, k) => {
     const q = prev.b.pts[k];
     if (!q || q.v < 0.3 || p.v < 0.3) return p;
-    // إذا النقطة قفزت مسافة غريبة بفريم واحد نصدق الجديد (حركة سريعة حقيقية) بس نخفف الرجفة الصغيرة
-    const jump = Math.hypot(p.x - q.x, p.y - q.y);
-    const k2 = jump > 0.12 ? 0.85 : a;
-    return { x: q.x + (p.x - q.x) * k2, y: q.y + (p.y - q.y) * k2, v: p.v };
+    const a = euro(Math.hypot(p.x - q.x, p.y - q.y) / dt, dt, 2.5, 12);
+    return { x: q.x + (p.x - q.x) * a, y: q.y + (p.y - q.y) * a, v: p.v };
   });
   return Object.assign(b, bodyInfoFromPts(b.pts));
 }
@@ -390,28 +451,176 @@ function liveFromTrack(now) {
 }
 
 // ---------- الحلقة ----------
-let lastDetect = 0, raf = 0;
+let lastDetect = 0, raf = 0, cost = 20, lastFrame = -1, disp = [], lastRender = 0;
 function loop() {
   cancelAnimationFrame(raf);
   const tick = now => {
     raf = requestAnimationFrame(tick);
     if (!stream) return;
-    const mode = curMode();
-    if (S.phase !== 'shot' && now - lastDetect > (S.phase === 'play' && mode.detectMs || 110)) {
-      lastDetect = now;
-      detect(res => {
+    const menu = S.phase === 'setup';
+    const mode = curMode(), vt = $('#cam').currentTime;
+    // نفحص كل فريم جديد من الكاميرا، وإذا الجهاز ضعيف نترك وقت للرسم
+    const every = Math.max(S.phase === 'play' ? mode.detectMs || 90 : 40, cost * 1.7);
+    if (S.phase !== 'shot' && vt !== lastFrame && now - lastDetect > every - 6) {
+      lastDetect = now; lastFrame = vt;
+      const c0 = performance.now();
+      const did = detect(res => {
         const bodies = (res.landmarks || []).map(bodyInfo);
+        handPose(bodies, now);
+        if (menu) return;
         trackBodies(bodies, now);
         S.live = liveFromTrack(now);
       });
-      S.hist.push({ t: now, live: S.live });
-      while (S.hist.length && now - S.hist[0].t > 1500) S.hist.shift();
-      checkHands(now);
-      if (S.phase === 'play' && mode.onPose) mode.onPose(now);
+      if (did) {
+        cost += (Math.min(400, performance.now() - c0) - cost) * 0.15;
+        if (!menu) {
+          S.hist.push({ t: now, live: S.live });
+          while (S.hist.length && now - S.hist[0].t > 1500) S.hist.shift();
+          checkHands(now);
+          checkStop(now);
+          if (S.phase === 'play' && !S.paused && mode.onPose) mode.onPose(now);
+        }
+      }
     }
-    render(now);
+    handFrame(now);
+    if (S.phase === 'setup') { drawMenuCam(); return; }
+    // نرسم أجسام تتحرك بنعومة بين قراءة وقراءة
+    const real = S.live;
+    S.live = glide(real, now);
+    try { render(now); } finally { S.live = real; }
   };
   raf = requestAnimationFrame(tick);
+}
+function glide(live, now) {
+  const k = 1 - Math.exp(-Math.min(100, now - lastRender) / 28);
+  lastRender = now;
+  const mix = (a, b) => a + (b - a) * k;
+  disp = live.map((b, i) => {
+    const d = disp[i];
+    if (!b || !d) return b && Object.assign({}, b);
+    const o = Object.assign({}, b, { pts: b.pts.map((p, j) => ({ x: mix(d.pts[j].x, p.x), y: mix(d.pts[j].y, p.y), v: p.v })) });
+    ['cx', 'top', 'headX', 'bottom', 'size'].forEach(f => { o[f] = mix(d[f], b[f]); });
+    return o;
+  });
+  return disp;
+}
+const menuCv = $('#menu-cam'), menuG = menuCv.getContext('2d');
+function drawMenuCam() {
+  const v = $('#cam');
+  const w = 640, h = Math.round(640 * (v.videoHeight || 9) / (v.videoWidth || 16));
+  if (menuCv.width !== w || menuCv.height !== h) { menuCv.width = w; menuCv.height = h; }
+  menuG.setTransform(S.mirror ? -1 : 1, 0, 0, 1, S.mirror ? w : 0, 0);
+  menuG.drawImage(v, 0, 0, w, h);
+}
+
+// ---------- 🖐️ الإيد كماوس ----------
+// أول واحد يرفع إيده يمسك المؤشر ويبقى إله لحد ما ينزلها، حتى لو أكو ناس وياه.
+// المؤشر يغطي الشاشة كلها بحركة مريحة حوالين الكتف، مو لازم يوصل للزاوية بجسمه.
+const DWELL = 950;
+const hand = { lock: null, x: 0.5, y: 0.5, tx: 0.5, ty: 0.5, on: false, target: null, since: 0, armed: true, cool: 0, last: 0 };
+window.__dodgeHand = hand;
+const handEl = $('#hand');
+function hideHand() { hand.on = false; hand.lock = null; setTarget(null); handEl.classList.remove('on'); }
+const handAllowed = () => S.phase === 'setup' || S.phase === 'ready' || S.phase === 'end' || S.paused;
+function handAim(b, side) {
+  const w = b.pts[side ? 16 : 15], f = b.pts[side ? 20 : 19], sh = b.pts[side ? 12 : 11], s2 = b.pts[side ? 11 : 12];
+  if (w.v < 0.4 || sh.v < 0.4) return null;
+  const vw = $('#cam').videoWidth || 1280, vh = $('#cam').videoHeight || 720;
+  const hips = [b.pts[23], b.pts[24]].filter(p => p.v > 0.3);
+  const torso = hips.length ? Math.abs(hips.reduce((a, p) => a + p.y, 0) / hips.length - sh.y) * vh : 0;
+  const u = Math.max(Math.hypot((sh.x - s2.x) * vw, (sh.y - s2.y) * vh), torso * 0.62, 12);
+  const h = f.v > 0.4 ? { x: (w.x + f.x) / 2, y: (w.y + f.y) / 2 } : w;
+  const out = Math.sign(sh.x - s2.x) || 1;
+  const dx = (h.x - sh.x) * vw / u, dy = (h.y - sh.y) * vh / u;
+  return { up: dy < 0.75, x: 0.5 + (dx - out * 0.35) / 2.3, y: 0.5 + (dy + 0.35) / 1.7, lift: -dy };
+}
+function handPose(bodies, now) {
+  if (!handAllowed()) { if (hand.on) hideHand(); return; }
+  const inside = v => Math.max(0.01, Math.min(0.99, v));
+  let L = hand.lock, aim = null;
+  if (L) {
+    let b = null, d = 0.22;
+    bodies.forEach(o => { const q = Math.abs(o.cx - L.cx) + 0.5 * Math.abs(o.top - L.top); if (q < d) { d = q; b = o; } });
+    if (b) {
+      L.cx = b.cx; L.top = b.top;
+      const a = handAim(b, L.side);
+      if (a && a.up && !handsUp(b)) aim = a;
+    }
+    if (aim) L.seen = now;
+    else if (now - L.seen > 600 + cost * 3) { hideHand(); L = null; }
+  }
+  if (!L) {
+    let best = null;
+    bodies.forEach(b => { if (b.nVis < 7 || handsUp(b)) return; [0, 1].forEach(side => { const a = handAim(b, side); if (a && a.up && (!best || a.lift > best.a.lift)) best = { a, b, side }; }); });
+    if (!best) return;
+    aim = best.a;
+    hand.lock = { cx: best.b.cx, top: best.b.top, side: best.side, seen: now };
+    hand.on = true; hand.armed = true;
+    hand.x = hand.tx = inside(aim.x); hand.y = hand.ty = inside(aim.y); hand.last = now;
+    handEl.classList.add('on');
+  }
+  if (!aim) return;
+  const dt = Math.max(0.01, (now - hand.last) / 1000);
+  hand.last = now;
+  const x = inside(aim.x), y = inside(aim.y);
+  const a = euro(Math.hypot(x - hand.tx, y - hand.ty) / dt, dt, 1.1, 3.5);
+  hand.tx += (x - hand.tx) * a; hand.ty += (y - hand.ty) * a;
+}
+function setTarget(el, now = 0) {
+  if (hand.target === el) return;
+  if (hand.target) hand.target.classList.remove('hand-hover');
+  hand.target = el; hand.since = now; hand.armed = true;
+  if (el) el.classList.add('hand-hover');
+}
+// أقرب زر للمؤشر (وإذا طلع شوية برّه الزر يبقى ماسكه)
+function handPick(px, py) {
+  const root = $('#overlay').classList.contains('show') ? $('#overlay') : $('.screen.active');
+  let best = null, bd = Infinity;
+  root.querySelectorAll('button').forEach(b => {
+    if (b.disabled || b.id === 'btn-cam') return;
+    const r = b.getBoundingClientRect();
+    if (!r.width) return;
+    const d = Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom));
+    if (d <= (b === hand.target ? 34 : 14) && d - (b === hand.target ? 20 : 0) < bd) { bd = d - (b === hand.target ? 20 : 0); best = b; }
+  });
+  return best;
+}
+let handT = 0;
+function handFrame(now) {
+  const dt = Math.min(100, now - handT); handT = now;
+  if (!hand.on) return;
+  if (!handAllowed()) { hideHand(); return; }
+  const k = 1 - Math.exp(-dt / 32);
+  hand.x += (hand.tx - hand.x) * k; hand.y += (hand.ty - hand.y) * k;
+  const px = hand.x * innerWidth, py = hand.y * innerHeight;
+  handEl.style.transform = `translate(${px}px, ${py}px)`;
+  setTarget(handPick(px, py), now);
+  let p = 0;
+  if (hand.target && hand.armed && now > hand.cool && hand.lock && now - hand.lock.seen < 250 + cost * 2.5) {
+    hand.since = Math.max(hand.since, hand.cool);
+    p = Math.min(1, (now - hand.since) / DWELL);
+  } else if (hand.target) hand.since = now;
+  handEl.style.setProperty('--p', p);
+  if (p >= 1) {
+    const el = hand.target;
+    hand.armed = false; hand.cool = now + 650;       // نفس الزر ما ينداس مرة ثانية إلا إذا طلع منه ورجع
+    handEl.style.setProperty('--p', 0);
+    el.click();
+  }
+}
+// تقاطع الإيدين ✖ گدام الصدر = إيقاف
+let crossSince = 0;
+function crossed(b) {
+  if (!b || !vis(b, [0, 11, 12, 15, 16, 23, 24], 0.5)) return false;
+  const { P, sh } = frame(b);
+  const dir = Math.sign(P(11).x - P(12).x) || 1;
+  return (P(16).x - P(15).x) * dir > 0.25 * sh && [15, 16].every(k => P(k).y > P(0).y && P(k).y < P(23).y - 0.15 * sh);
+}
+function checkStop(now) {
+  const can = !S.paused && (S.phase === 'play' || S.phase === 'count') && !S.freeze;
+  if (!can || !S.live.some(crossed)) { crossSince = 0; return; }
+  if (!crossSince) crossSince = now;
+  if (now - crossSince > 1300) { crossSince = 0; togglePause(); }
 }
 function render(now) {
   drawVideo(view, ctx);
@@ -425,7 +634,7 @@ function render(now) {
   const mode = curMode();
   if (mode.draw) mode.draw(now);
   // أسامي اللاعبين فوق روسهم
-  S.live.forEach((b, i) => {
+  if (!(S.m && S.m.kind === 'mirror')) S.live.forEach((b, i) => {
     if (!b) {
       // اللاعب غاب: نخلي اسمه باهت بآخر مكان شوية
       const t = S.track && S.track[i];
@@ -493,9 +702,10 @@ function newGame() {
 function setPhase(p) {
   S.phase = p;
   $('#btn-go').classList.toggle('hidden', !(p === 'ready'));
+  ['#btn-flip', '#btn-exit'].forEach(q => $(q).classList.toggle('hidden', !(p === 'ready' || p === 'end')));
   $('#btn-pause').classList.toggle('hidden', p === 'ready' || p === 'end');
   if (p === 'ready') {
-    msg(S.round ? '' : `وگفوا بأماكنكم 👀<small>ارفعوا إيديكم الثنتين فوق راسكم حتى نبدي 🙌</small>`);
+    msg(S.round ? '' : `وگفوا بأماكنكم 👀<small>ارفعوا إيديكم الثنتين فوق راسكم حتى نبدي 🙌<br>وقت اللعب: صلّبوا إيديكم ✖ گدام صدركم حتى توگف</small>`);
     $('#round').textContent = `${S.settings.rounds} جولات`;
   }
 }
@@ -538,7 +748,7 @@ async function nextRound() {
   $('#round').textContent = `جولة ${S.round} من ${S.settings.rounds}`;
   setPhase('count');
   if (S.settings.mode === 'mix') {
-    const keys = Object.keys(MODES).filter(k => k !== S.curMode);
+    const keys = Object.keys(MODES).filter(k => k !== S.curMode && k !== 'mirror');
     S.curMode = keys[Math.floor(Math.random() * keys.length)];
     const mi = MODE_INFO[S.curMode];
     msg(`🎲 الجاية: ${mi.icon} ${mi.name}<small>${mi.rule}</small>`);
@@ -547,6 +757,8 @@ async function nextRound() {
     msg('');
     if (tok !== gameToken) return;
   } else S.curMode = null;
+  await tune(curMode() === MODES.dodge, Math.min(5, S.settings.players + 1));
+  if (tok !== gameToken) return;
   await curMode().round(tok);
   if (tok !== gameToken) return;
   if (S.round >= S.settings.rounds) { endGame(); return; }
@@ -811,8 +1023,9 @@ function endGame() {
   acts.innerHTML = '';
   const again = Object.assign(document.createElement('button'), { className: 'btn primary', textContent: 'نلعب مرة ثانية' });
   again.addEventListener('click', () => { sfx.click(); newGame(); });
-  const back = Object.assign(document.createElement('button'), { className: 'btn ghost', textContent: 'الإعدادات' });
+  const back = Object.assign(document.createElement('button'), { className: 'btn ghost', textContent: 'لعبة ثانية 🎮' });
   back.addEventListener('click', exitGame);
+  if (S.settings.mode === 'mirror') { $('#ov-title').textContent = 'حلوين! 📸'; $('#ov-winner').textContent = 'خلص العرض'; S.winner = -1; }
   acts.append(again, back);
   ov.classList.add('show');
   sfx.end(); sfx.applause && sfx.applause(3);
@@ -839,7 +1052,15 @@ function togglePause() {
   if (S.paused) { dance.pause(); S.pausedAt = performance.now(); }
   else { dance.resume(); if (S.wall && S.pausedAt) S.wall.t0 += performance.now() - S.pausedAt; }
   $('#btn-pause').textContent = S.paused ? '▶' : '⏸';
-  msg(S.paused ? 'موقفة ⏸<small>ارفعوا إيديكم فوق راسكم حتى نكمل</small>' : '');
+  const ov = $('#overlay');
+  ov.classList.toggle('show', S.paused);
+  if (!S.paused) return;
+  sfx.tick();
+  $('#ov-title').textContent = 'موقفة ⏸';
+  $('#ov-winner').textContent = S.players.map(p => `${p.name} ${p.score}`).join('  •  ');
+  $('#ov-points').textContent = 'أشّر بإيدك على الزر، أو ارفعوا إيديكم الثنتين حتى تكملون 🙌';
+  const mk = (cls, text, on) => { const b = Object.assign(document.createElement('button'), { className: 'btn ' + cls, textContent: text }); b.addEventListener('click', () => { sfx.click(); on(); }); return b; };
+  $('#ov-actions').replaceChildren(mk('primary', 'نكمل ▶', () => { if (S.paused) togglePause(); }), mk('ghost', 'لعبة ثانية 🎮', exitGame));
 }
 $('#btn-pause').addEventListener('click', () => { sfx.click(); togglePause(); });
 function exitGame() {
@@ -847,14 +1068,21 @@ function exitGame() {
   gameToken++;
   S.phase = 'setup'; S.paused = false; S.boxes = []; S.balloons = []; S.wall = null; S.sign = null; S.m = null;
   dance.stop();
-  cancelAnimationFrame(raf);
   $('#overlay').classList.remove('show');
   msg(''); count('');
-  stopCamera();
-  renderSetup();
-  show('d-setup');
+  $('#btn-pause').textContent = '⏸';
+  tune(false, 3);
+  show('d-title');
 }
-$('#btn-exit').addEventListener('click', () => { if (confirm('تطلعون من اللعبة؟')) exitGame(); });
+$('#btn-exit').addEventListener('click', () => {
+  if (S.phase === 'ready' || S.phase === 'end') exitGame();
+  else if (!S.paused) { sfx.click(); togglePause(); }        // تطلع قائمة: نكمل لو لعبة ثانية
+});
+$('#btn-flip').addEventListener('click', () => {
+  sfx.click();
+  S.settings.flip = S.settings.flip === 'yes' ? 'no' : 'yes';
+  save(); applyMirror(); renderSetup();
+});
 
 // ======================= باقي ألعاب الحركة =======================
 
@@ -2079,20 +2307,368 @@ async function skiRound(tok) {
   await pausableSleep(tok, 1800);
 }
 
+// ======================= الدفعة الثالثة =======================
+// أماكن مريحة حوالين اللاعب: يمين ويسار بثلاث صفوف
+function aroundSpots(i, n) {
+  const b = S.live[i], N = S.players.length;
+  const cx = b ? b.cx : (i + 0.5) / N;
+  const size = b ? clamp(b.size, 0.45, 1) : 0.7, top = b ? b.top : 0.2;
+  const rx = clamp(size * 0.36 * H / W, 0.07, Math.max(0.08, 0.46 / N));
+  const c = clamp(cx, rx + 0.05, 0.95 - rx), y0 = clamp(top + size * 0.08, 0.33, 0.44), gap = clamp(size * 0.19, 0.135, 0.17);
+  const out = [];
+  for (let r = 0; r < 3; r++) [-1, 1].forEach(sd => out.push({ x: c + sd * rx, y: y0 + r * gap }));
+  return out.slice(0, Math.max(n, n + n % 2));
+}
+// هل إيد اللاعب على هالدائرة؟ لازم تبقى لحظة حتى المرور السريع ما ينحسب
+function holdTouch(i, items, now, ms) {
+  const b = S.live[i], R = 0.058 * H * 1.25;
+  let got = null;
+  const pts = b ? ptsOf(b, HANDS, 0.4) : [];
+  items.forEach(o => {
+    if (o.off || !pts.some(h => pxDist(h.x, h.y, o.x, o.y) < R)) { o.t = 0; return; }
+    if (!o.t) o.t = now;
+    if (!o.used && now - o.t > ms) { o.used = true; got = got || o; }
+  });
+  items.forEach(o => { if (!o.t) o.used = false; });
+  return got;
+}
+function bubble(o, text, color, now, ms) {
+  if (o.off) return;
+  const x = o.x * W, y = o.y * H, R = 0.058 * H;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2);
+  ctx.fillStyle = now < (o.bad || 0) ? '#ef4444' : 'rgba(255,255,255,.94)'; ctx.fill();
+  ctx.lineWidth = H * 0.009; ctx.strokeStyle = color; ctx.stroke();
+  if (o.t && !o.used) { ctx.beginPath(); ctx.arc(x, y, R * 1.18, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, (now - o.t) / ms)); ctx.lineWidth = H * 0.012; ctx.strokeStyle = '#fde047'; ctx.stroke(); }
+  ctx.font = `800 ${R * 1.15}px Cairo, system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#111827'; ctx.fillText(text, x, y + R * 0.06);
+  ctx.restore();
+}
+function banner(x, y, w, h) {
+  ctx.save(); roundRect(ctx, x - w / 2, y - h / 2, w, h, h * 0.2); ctx.fillStyle = 'rgba(11,16,32,.8)'; ctx.fill();
+  ctx.lineWidth = H * 0.005; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.restore();
+}
+
+// ---------- 💣 القنبلة الموقوتة ----------
+const BOT = -1;      // إذا لاعب وحده يلعب ضد الروبوت
+const headOf = i => {
+  if (i === BOT) return { x: 0.9, y: 0.35 };
+  const b = S.live[i] || (S.track && S.track[i] && S.track[i].b);
+  return b ? { x: b.headX, y: Math.max(0.12, b.top - 0.02) } : { x: (i + 0.5) / S.players.length, y: 0.25 };
+};
+function bombGive(to, now) {
+  const m = S.m;
+  m.from = m.holder == null ? { x: 0.5, y: 0 } : headOf(m.holder);
+  m.holder = to; m.fly = now; m.spot = null; m.lost = 0; m.botAt = now + rnd(1100, 2200);
+}
+function bombDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'bomb') return;
+  const dt = tickDt(now) * 1000;
+  m.gone = m.boom && now - m.boom.t < 900;
+  if (S.players.length === 1) emoji('🤖', W * 0.9, H * 0.45, H * 0.16);
+  if (m.holder != null && !m.boom) {
+    m.fuse -= dt;
+    m.beep -= dt;
+    if (dt && m.beep <= 0) { m.beep = clamp(m.fuse / 9, 130, 900); sfx.tick(); }
+    const h = headOf(m.holder), k = Math.min(1, (now - m.fly) / 450);
+    const x = m.from.x + (h.x - m.from.x) * k, y = m.from.y + (h.y - m.from.y) * k - Math.sin(k * Math.PI) * 0.15;
+    const hot = m.fuse < 3000 && Math.floor(now / 120) % 2;
+    if (hot) { ctx.save(); ctx.beginPath(); ctx.arc(x * W, y * H, H * 0.09, 0, Math.PI * 2); ctx.fillStyle = 'rgba(239,68,68,.6)'; ctx.fill(); ctx.restore(); }
+    emoji('💣', x * W, y * H, H * (0.13 + 0.012 * Math.sin(now / 90)));
+    if (m.spot) bubble(m.spot, '👋', COLORS[m.holder], now, 90);
+    if (m.fuse <= 0) {
+      m.boom = { t: now, x, y, who: m.holder };
+      sfx.buzzer();
+      S.players.forEach((p, i) => addScore(i, i === m.holder ? -20 : 30, headOf(i).x, headOf(i).y + 0.12, i === m.holder ? '#111827' : null));
+    }
+  }
+  if (m.gone) emoji('💥', m.boom.x * W, m.boom.y * H, H * (0.2 + (now - m.boom.t) / 900 * 0.5));
+}
+function bombPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'bomb' || m.boom || m.holder == null || now - m.fly < 480) return;
+  const others = S.players.map((p, i) => i).filter(i => i !== m.holder && S.live[i]);
+  if (m.holder === BOT) { if (now > m.botAt) { sfx.pass(); bombGive(0, now); } return; }
+  const next = () => (S.players.length === 1 ? BOT : others.length ? others[Math.floor(Math.random() * others.length)] : null);
+  if (!S.live[m.holder]) {          // طلع من الكاميرا: القنبلة تروح لغيره
+    m.lost = m.lost || now;
+    if (now - m.lost > 1500 && next() != null) bombGive(next(), now);
+    return;
+  }
+  m.lost = 0;
+  if (!m.spot) { const sp = aroundSpots(m.holder, 4); m.spot = sp[Math.floor(Math.random() * 4)]; m.spotAt = now; return; }
+  if (now - m.spotAt < 250) return;
+  if (holdTouch(m.holder, [m.spot], now, 60)) {
+    const to = next();
+    if (to == null) { m.spot = null; return; }
+    addScore(m.holder, 5, m.spot.x, m.spot.y); sfx.pass();
+    bombGive(to, now);
+  }
+}
+async function bombRound(tok) {
+  if (!await intro(tok, 'القنبلة الموقوتة! 💣<small>إذا القنبلة فوق راسك، المس 👋 بسرعة حتى تمررها قبل ما تنفجر</small>', 2400)) return;
+  newM({ kind: 'bomb', holder: null, boom: null, spot: null });
+  for (let k = 0; k < 2; k++) {
+    const m = S.m;
+    m.boom = null; m.holder = null; m.beep = 0; m.fuse = rnd(8000, 15000) - diff() * 2500;
+    const seen = S.players.map((p, i) => i).filter(i => S.live[i]);
+    bombGive(seen.length ? seen[Math.floor(Math.random() * seen.length)] : 0, performance.now());
+    if (!await playFor(tok, 40000, () => m.boom && performance.now() - m.boom.t > 1400)) return;
+  }
+  endTimed('💣');
+  S.m = null;
+  await pausableSleep(tok, 1600);
+}
+
+// ---------- 🔤 ركّب الكلمة ----------
+const SPELL = [['قمر', '🌙'], ['شمس', '☀️'], ['بيت', '🏠'], ['سمك', '🐟'], ['قلب', '❤️'], ['نجمة', '⭐'], ['وردة', '🌹'], ['كتاب', '📖'], ['قلم', '✏️'], ['باب', '🚪'],
+  ['موز', '🍌'], ['تفاح', '🍎'], ['عنب', '🍇'], ['بطيخ', '🍉'], ['جزر', '🥕'], ['خبز', '🍞'], ['بيضة', '🥚'], ['جمل', '🐪'], ['أسد', '🦁'], ['فيل', '🐘'], ['قرد', '🐵'],
+  ['بقرة', '🐄'], ['خروف', '🐑'], ['أرنب', '🐰'], ['حصان', '🐎'], ['نحلة', '🐝'], ['بطة', '🦆'], ['قطة', '🐱'], ['كلب', '🐶'], ['نمر', '🐯'], ['ديك', '🐓'], ['عين', '👁️'],
+  ['سيف', '⚔️'], ['تاج', '👑'], ['هاتف', '📱'], ['ساعة', '⌚'], ['مفتاح', '🔑'], ['كرة', '⚽'], ['طبل', '🥁'], ['قطار', '🚂'], ['دراجة', '🚲'], ['نار', '🔥'], ['ثلج', '❄️'], ['شجرة', '🌳'], ['جبل', '⛰️'], ['هدية', '🎁'], ['نظارة', '👓']];
+let spellLeft = [];
+const SPELL_HOLD = 220;
+function spellDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'spell' || !m.word) return;
+  banner(W / 2, H * 0.17, H * 0.2, H * 0.17);
+  emoji(m.pic, W / 2, H * 0.175, H * 0.12);
+  S.players.forEach((p, i) => {
+    const me = m.me[i];
+    if (!me) return;
+    me.tiles.forEach(t => bubble(t, t.ch, COLORS[i], now, SPELL_HOLD));
+    // خانات الكلمة (من اليمين لليسار)
+    const n = m.word.length, s = Math.min(H * 0.075, W / S.players.length / (n + 1)), y = H * 0.87;
+    banner(me.cx * W, y, s * (n + 0.6), s * 1.35);
+    [...m.word].forEach((ch, k) => {
+      const x = me.cx * W + ((n - 1) / 2 - k) * s;
+      ctx.save();
+      roundRect(ctx, x - s * 0.43, y - s * 0.45, s * 0.86, s * 0.9, s * 0.15);
+      ctx.fillStyle = k < me.pos ? COLORS[i] : 'rgba(255,255,255,.2)'; ctx.fill();
+      if (k < me.pos || m.over) { ctx.font = `800 ${s * 0.7}px Cairo, sans-serif`; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(ch, x, y + s * 0.04); }
+      ctx.restore();
+    });
+  });
+}
+function spellDeal(i) {
+  const m = S.m, spots = shuffle(aroundSpots(i, m.word.length)), b = S.live[i];
+  const chars = shuffle([...m.word]);
+  const cx = clamp(b ? b.cx : (i + 0.5) / S.players.length, 0.14, 0.86);
+  m.me[i] = { pos: 0, cx, tiles: chars.map((ch, k) => Object.assign(spots[k], { ch })) };
+}
+function spellPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'spell' || !m.word) return;
+  S.players.forEach((p, i) => {
+    if (!m.me[i]) { if (S.live[i]) spellDeal(i); return; }       // دخل متأخر
+    const me = m.me[i];
+    if (me.pos >= m.word.length) return;
+    const t = holdTouch(i, me.tiles, now, SPELL_HOLD);
+    if (!t) return;
+    if (t.ch !== m.word[me.pos]) { t.bad = now + 450; sfx.skip(); return; }
+    t.off = true; me.pos++;
+    addScore(i, 5, t.x, t.y); sfx.click();
+    if (me.pos >= m.word.length) {
+      const pts = [40, 25, 15, 10][m.done++];
+      addScore(i, pts, me.cx, 0.75); sfx.correct();
+    }
+  });
+}
+async function spellRound(tok) {
+  if (!await intro(tok, 'ركّب الكلمة! 🔤<small>شوفوا الصورة، والمسوا الحروف بالترتيب — ثبّتوا الإيد لحظة عالحرف</small>', 2600)) return;
+  newM({ kind: 'spell', me: [], word: null, done: 0 });
+  for (let k = 0; k < 2; k++) {
+    if (!spellLeft.length) spellLeft = shuffle(SPELL.slice());
+    const m = S.m;
+    [m.word, m.pic] = spellLeft.pop();
+    m.done = 0; m.over = false; m.me = [];
+    S.players.forEach((p, i) => { if (S.live[i]) spellDeal(i); });
+    if (!await playFor(tok, 22000, () => m.done >= S.players.length)) return;
+    m.over = true;
+    await pausableSleep(tok, 1500);
+    if (tok !== gameToken) return;
+  }
+  endTimed('🔤');
+  S.m = null;
+  await pausableSleep(tok, 1600);
+}
+
+// ---------- 🔢 عدّ بسرعة ----------
+const COUNT_SETS = [['🐑', '🐐', 'خروف'], ['🍎', '🍅', 'تفاحة'], ['⭐', '🌙', 'نجمة'], ['🐟', '🐙', 'سمكة'], ['🎈', '🎁', 'بالونة'], ['🍌', '🌽', 'موزة'], ['🚗', '🚌', 'سيارة'], ['🐱', '🐶', 'قطة'], ['🌹', '🌻', 'وردة'], ['🐝', '🦋', 'نحلة']];
+const COUNT_HOLD = 380;
+function countDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'count') return;
+  const dt = tickDt(now);
+  if (m.step === 'look') {
+    ctx.save(); ctx.fillStyle = 'rgba(11,16,32,.55)'; ctx.fillRect(0, 0, W, H); ctx.restore();
+    m.items.forEach(o => {
+      o.x += o.vx * dt; o.y += o.vy * dt;
+      if (o.x < 0.06 || o.x > 0.94) { o.vx = -o.vx; o.x = clamp(o.x, 0.06, 0.94); }
+      if (o.y < 0.3 || o.y > 0.88) { o.vy = -o.vy; o.y = clamp(o.y, 0.3, 0.88); }
+      emoji(o.e, o.x * W, o.y * H, H * 0.11);
+    });
+  }
+  if (m.step) label(ctx, m.step === 'show' ? `الجواب: ${m.n} ${m.set[0]}` : `كم ${m.set[0]} أكو؟`, W / 2, H * 0.17, '#7c3aed', H * 0.06);
+  if (m.step === 'pick' || m.step === 'show') S.players.forEach((p, i) => (m.opts[i] || []).forEach(o => {
+    if (m.step === 'show' && o.v !== m.n) return;
+    if (m.ans[i] && m.step === 'pick' && m.ans[i] !== o) return;
+    bubble(o, String(o.v), COLORS[i], now, COUNT_HOLD);
+  }));
+}
+function countDeal(i) {
+  const m = S.m, sp = aroundSpots(i, 4);
+  m.opts[i] = shuffle(m.vals.slice()).map((v, k) => Object.assign(sp[k], { v }));
+}
+function countPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'count' || m.step !== 'pick') return;
+  S.players.forEach((p, i) => {
+    if (m.ans[i]) return;
+    if (!m.opts[i]) { if (S.live[i]) countDeal(i); return; }
+    const o = holdTouch(i, m.opts[i], now, COUNT_HOLD);
+    if (!o) return;
+    m.ans[i] = o; m.order.push(i); sfx.click();
+  });
+}
+async function countRound(tok) {
+  if (!await intro(tok, 'عدّ بسرعة! 🔢<small>عدّوا الأشياء المطلوبة، وبعدين ثبّتوا إيدكم على الرقم الصح — جواب واحد بس!</small>', 2600)) return;
+  newM({ kind: 'count', step: null, items: [], opts: [], ans: [], order: [] });
+  for (let q = 0; q < 3; q++) {
+    const m = S.m, d = diff();
+    m.set = COUNT_SETS[Math.floor(Math.random() * COUNT_SETS.length)];
+    m.n = 3 + Math.floor(Math.random() * (5 + d * 5));
+    const other = 2 + Math.floor(Math.random() * (3 + d * 5)), v = 0.04 + d * 0.12;
+    m.items = [];
+    for (let k = 0; k < m.n + other; k++) {
+      let x, y, t = 0;       // نحاول ما يغطون بعض
+      do { x = rnd(0.07, 0.93); y = rnd(0.31, 0.87); t++; } while (t < 200 && m.items.some(o => pxDist(o.x, o.y, x, y) < H * 0.125));
+      m.items.push({ x, y, vx: rnd(-v, v), vy: rnd(-v, v), e: m.set[k < m.n ? 0 : 1] });
+    }
+    m.items = shuffle(m.items);
+    const lo = Math.max(1, m.n - Math.floor(Math.random() * 4));
+    m.vals = [lo, lo + 1, lo + 2, lo + 3];
+    m.opts = []; m.ans = []; m.order = []; m.step = 'look';
+    if (!await playFor(tok, 4200 - d * 700)) return;
+    m.step = 'pick'; sfx.pass();
+    S.players.forEach((p, i) => { if (S.live[i]) countDeal(i); });
+    if (!await playFor(tok, 7000, () => S.players.every((p, i) => m.ans[i]))) return;
+    m.step = 'show';
+    let rank = 0;
+    m.order.forEach(i => { if (m.ans[i].v === m.n) addScore(i, [40, 30, 25, 20][rank++], headOf(i).x, headOf(i).y); else floaterOver(i, `${m.ans[i].v} ✗`, 1400); });
+    if (rank) sfx.correct(); else sfx.buzzer();
+    await pausableSleep(tok, 1900);
+    if (tok !== gameToken) return;
+  }
+  endTimed('🔢');
+  S.m = null;
+  await pausableSleep(tok, 1400);
+}
+
+// ---------- 🪞 المراية المجنونة ----------
+// كل شكل: قطع {إيموجي، المكان بالنسبة لنص العيون بعرض الراس، الحجم} أو راس چبير/صغير
+const LOOKS = [
+  { bits: [['🎩', 0, -1.15, 1.7], ['🕶️', 0, 0.02, 1.15]] },
+  { bits: [['👑', 0, -0.95, 1.3], ['💋', 0, 0.62, 0.4]] },
+  { head: 1.75 },
+  { bits: [['🐸', 0, 0.05, 2.1]] },
+  { bits: [['🎓', 0, -0.85, 1.6], ['👓', 0, 0.02, 1.15]] },
+  { bits: [['🐼', 0, 0.05, 2]] },
+  { bits: [['🤡', 0, 0.05, 2]] },
+  { bits: [['🌸', -0.6, -0.65, 0.6], ['🌻', 0, -0.8, 0.7], ['🌸', 0.6, -0.65, 0.6], ['🦋', 0.75, 0.3, 0.45]] },
+  { head: 1.45, bits: [['🕶️', 0, 0.02, 1.6], ['🔥', -0.9, -1.1, 0.7], ['🔥', 0.9, -1.1, 0.7]] },
+  { bits: [['🦁', 0, 0.05, 2.3]] },
+  { bits: [['👀', 0, 0, 1.3], ['👄', 0, 0.6, 0.7]] },
+  { bits: [['👽', 0, 0, 2.1]] },
+  { bits: [['🧢', 0.1, -0.75, 1.4], ['🥽', 0, 0.02, 1.2]] },
+];
+const FX = ['none', 'none', 'echo', 'party', 'cool'];
+const headCv = document.createElement('canvas');
+function mirrorDraw(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'mirror') return;
+  tickDt(now);
+  if (m.fx === 'echo') {         // أربع نسخ
+    headCv.width = W / 2; headCv.height = H / 2;
+    headCv.getContext('2d').drawImage(view, 0, 0, W / 2, H / 2);
+    ctx.save(); ctx.globalAlpha = 0.45;
+    ctx.drawImage(headCv, 0, H / 2, W / 4, H / 2); ctx.drawImage(headCv, W * 0.75, H / 2, W / 4, H / 2);
+    ctx.restore();
+  } else if (m.fx !== 'none') {
+    ctx.save(); ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = m.fx === 'party' ? `hsla(${now / 12 % 360},90%,55%,.5)` : 'rgba(6,182,212,.5)';
+    ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  S.live.forEach((b, i) => {
+    if (!b) return;
+    const e1 = J(b, 2), e2 = J(b, 5), a = J(b, 7), c = J(b, 8), nose = J(b, 0);
+    if (nose.v < 0.4) return;
+    const x = (e1.x + e2.x) / 2, y = (e1.y + e2.y) / 2;
+    const R = Math.max(dist(a, c), dist(e1, e2) * 1.9, H * 0.04);
+    const [l, r] = e1.x < e2.x ? [e1, e2] : [e2, e1];
+    const rot = dist(l, r) > R * 0.2 ? Math.atan2(r.y - l.y, r.x - l.x) : 0;
+    const look = LOOKS[m.look[i]];
+    if (look.head) {
+      const s = R * 1.25, S2 = Math.ceil(s * 2);
+      headCv.width = headCv.height = S2;
+      const g = headCv.getContext('2d');
+      g.beginPath(); g.ellipse(s, s, s * 0.72, s * 0.95, 0, 0, Math.PI * 2); g.clip();
+      g.drawImage(view, x - s, y + R * 0.15 - s, s * 2, s * 2, 0, 0, s * 2, s * 2);
+      const q = s * 2 * look.head;
+      ctx.drawImage(headCv, x - q / 2, y + R * 0.15 - q * 0.62, q, q);
+    }
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+    (look.bits || []).forEach(([e, dx, dy, k]) => emoji(e, dx * R, dy * R, k * R));
+    ctx.restore();
+  });
+}
+function mirrorPose(now) {
+  const m = S.m;
+  if (!m || m.kind !== 'mirror') return;
+  S.players.forEach((p, i) => {
+    const b = S.live[i];
+    const up = b && b.pts[0].v > 0.4 && [15, 16].some(k => b.pts[k].v > 0.4 && b.pts[k].y < b.top);
+    if (up && !m.up[i] && now > (m.cool[i] || 0)) {
+      m.look[i] = (m.look[i] + 1 + Math.floor(Math.random() * (LOOKS.length - 1))) % LOOKS.length;
+      m.fx = FX[Math.floor(Math.random() * FX.length)];
+      m.cool[i] = now + 700; sfx.pass();
+    }
+    m.up[i] = up;
+  });
+}
+async function mirrorRound(tok) {
+  if (S.round === 1 && !await intro(tok, 'المراية المجنونة! 🪞<small>ارفع إيد وحدة فوق راسك حتى يتغير شكلك — وبالآخر ناخذ صورة 📸</small>', 2600)) return;
+  const first = shuffle(LOOKS.map((x, i) => i));
+  newM({ kind: 'mirror', look: S.players.map((p, i) => first[i]), up: [], cool: [], fx: 'none' });
+  if (!await playFor(tok, 14000)) return;
+  if (!await countdown(tok, 700)) return;
+  const fl = $('#flash'); fl.classList.remove('go'); void fl.offsetWidth; fl.classList.add('go');
+  shotCtx.drawImage(view, 0, 0, W, H);
+  $('#shot').classList.add('show'); sfx.join();
+  await pausableSleep(tok, 2600);
+  if (tok !== gameToken) return;
+  $('#shot').classList.remove('show');
+  S.m = null;
+}
+
 const MODES = {
   dodge: { round: dodgeRound },
-  balloons: { round: balloonRound, onPose: balloonHits, draw: drawBalloons, detectMs: 55 },
+  balloons: { round: balloonRound, onPose: balloonHits, draw: drawBalloons, detectMs: 33 },
   wall: { round: wallRound, draw: drawWall },
   freeze: { round: freezeRound, onPose: freezeTrack, detectMs: 90 },
   simon: { round: simonRound, onPose: simonTrack, draw: drawSign, detectMs: 80 },
-  fruit: { round: fruitRound, onPose: fruitPose, draw: n => { fruitDraw(n); drawBalloons(n); }, detectMs: 50 },
-  boxing: { round: boxRound, onPose: boxPose, draw: n => { boxDraw(n); drawBalloons(n); }, detectMs: 55 },
-  keeper: { round: keeperRound, draw: keeperDraw, detectMs: 55 },
-  laser: { round: laserRound, onPose: laserPose, draw: laserDraw, detectMs: 50 },
-  keepup: { round: keepupRound, onPose: keepupPose, draw: keepupDraw, detectMs: 50 },
-  airdraw: { round: airRound, onPose: airPose, draw: airDraw, detectMs: 50 },
-  catch: { round: catchRound, onPose: catchPose, draw: n => { catchDraw(n); drawBalloons(n); }, detectMs: 55 },
-  rhythm: { round: rhythmRound, onPose: rhythmPose, draw: rhythmDraw, detectMs: 70 },
-  volley: { round: volleyRound, onPose: volleyPose, draw: volleyDraw, detectMs: 50 },
-  ski: { round: skiRound, draw: skiDraw, detectMs: 70 },
+  fruit: { round: fruitRound, onPose: fruitPose, draw: n => { fruitDraw(n); drawBalloons(n); }, detectMs: 33 },
+  boxing: { round: boxRound, onPose: boxPose, draw: n => { boxDraw(n); drawBalloons(n); }, detectMs: 33 },
+  keeper: { round: keeperRound, draw: keeperDraw, detectMs: 33 },
+  laser: { round: laserRound, onPose: laserPose, draw: laserDraw, detectMs: 33 },
+  keepup: { round: keepupRound, onPose: keepupPose, draw: keepupDraw, detectMs: 33 },
+  airdraw: { round: airRound, onPose: airPose, draw: airDraw, detectMs: 33 },
+  catch: { round: catchRound, onPose: catchPose, draw: n => { catchDraw(n); drawBalloons(n); }, detectMs: 33 },
+  rhythm: { round: rhythmRound, onPose: rhythmPose, draw: rhythmDraw, detectMs: 33 },
+  volley: { round: volleyRound, onPose: volleyPose, draw: volleyDraw, detectMs: 33 },
+  bomb: { round: bombRound, onPose: bombPose, draw: bombDraw, detectMs: 33 },
+  spell: { round: spellRound, onPose: spellPose, draw: spellDraw, detectMs: 33 },
+  count: { round: countRound, onPose: countPose, draw: countDraw, detectMs: 33 },
+  mirror: { round: mirrorRound, onPose: mirrorPose, draw: mirrorDraw, detectMs: 33 },
+  ski: { round: skiRound, draw: skiDraw, detectMs: 33 },
 };

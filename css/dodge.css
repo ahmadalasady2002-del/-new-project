@@ -61,7 +61,7 @@ body.dodge { background: radial-gradient(ellipse at 50% 0%, #1b1640 0%, #0b1020 
 
 
 /* قائمة الألعاب */
-.d-modes { width: min(96vw, calc(var(--u) * 130)); grid-template-columns: repeat(9, 1fr); gap: calc(var(--u) * 1); }
+.d-modes { width: min(96vw, calc(var(--u) * 130)); grid-template-columns: repeat(7, 1fr); gap: calc(var(--u) * 1); }
 .d-mode { cursor: pointer; padding: calc(var(--u) * 1) calc(var(--u) * .6); }
 .d-mode .ic { font-size: calc(var(--u) * 3.6); }
 .d-mode .nm { font-size: calc(var(--u) * 1.7); }
@@ -77,3 +77,35 @@ body.dodge { background: radial-gradient(ellipse at 50% 0%, #1b1640 0%, #0b1020 
 .d-mode:not(.mix) .ct { display: none; }
 .d-mode .nm { line-height: 1.3; }
 .dodge a.btn { text-decoration: none; color: var(--text); }
+
+/* الكاميرا ورا القوائم والإيد كماوس */
+#menu-cam { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .5s; pointer-events: none; z-index: 0; }
+.cam-on #menu-cam { opacity: .38; }
+#hand { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; opacity: 0; transition: opacity .2s; will-change: transform; --p: 0; }
+#hand.on { opacity: 1; }
+#hand b, #hand i { position: absolute; transform: translate(-50%, -50%); }
+#hand b { font-size: max(34px, calc(var(--u) * 4.4)); font-weight: 400; filter: drop-shadow(0 3px 6px #000a); }
+#hand i { width: max(66px, calc(var(--u) * 8.6)); aspect-ratio: 1; border-radius: 50%; background: conic-gradient(#facc15 calc(var(--p) * 360deg), #ffffff40 0);
+  -webkit-mask: radial-gradient(closest-side, transparent 76%, #000 78%); mask: radial-gradient(closest-side, transparent 76%, #000 78%); }
+.dodge button.hand-hover { outline: 4px solid #facc15; outline-offset: 2px; transform: scale(1.05); z-index: 2; }
+.cam-on .seg button { min-height: 44px; min-width: 60px; }
+.cam-on .d-ctrl .btn { font-size: calc(var(--u) * 2.2); }
+@media (orientation: landscape) {
+  #d-title .dodge-logo { font-size: calc(var(--u) * 5.5); line-height: 1.1; }
+  #d-title .center-col { gap: calc(var(--u) * .9); }
+  .d-mode .ic { font-size: calc(var(--u) * 4.2); }
+  .d-mode .nm { font-size: calc(var(--u) * 2); }
+}
+#hand b, #hand i { left: 0; top: 0; }
+/* الإعدادات تنحصر بالشاشة بالعرض حتى الإيد توصل لكل زر */
+@media (orientation: landscape) {
+  #d-setup .panel { width: min(96vw, calc(var(--u) * 135)); max-width: none; padding: calc(var(--u) * 1.6) calc(var(--u) * 2.4); }
+  #d-setup h2 { margin: 0; font-size: calc(var(--u) * 3); }
+  #d-setup .d-names { grid-template-columns: 1fr 1fr; gap: calc(var(--u) * .8); margin-top: calc(var(--u) * .8); }
+  #d-setup .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 0 calc(var(--u) * 3); margin: 0; }
+  #d-setup .setting { margin: calc(var(--u) * .5) 0; }
+  #d-setup .team-input { padding-block: 0; }
+  #d-setup p { margin: .2em 0; }
+}
+#d-setup .btn-row { position: sticky; bottom: 0; margin-top: calc(var(--u) * 1); z-index: 3; }
+#d-setup .btn-row .btn { background-color: #1e293b; }
